@@ -91,7 +91,7 @@ async function watch() {
   } catch (e) { if (key && !passing(e)) wrong = e.message; }
   draw(); again();
 }
-const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() || !fresh ? 6000 : 60000); };
+const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() ? (progress?.beats?.every(b => b.state === "Done") ? 3000 : 6000) : fresh ? 60000 : 6000); };
 async function make(styles, single = false, name = "") {
   if (busyTap || running()) return; busyTap = true; wrong = ""; draw();
   try {
@@ -211,7 +211,8 @@ function rows(beats) {
 }
 function making() {
   const beats = (starting() ? null : progress)?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
-  return [top_("Making it"), rows(beats), say()];
+  const full = beats.length > 0 && beats.every(b => b.state === "Done");      // the songs are done; the cover and the zip still have to be made
+  return [top_(full ? "Almost done" : "Making it"), rows(beats), full && h("div", { class: "load", role: "status", "aria-label": "Loading" }, h("span", { class: "eq", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {}), h("i", {}), h("i", {}))), say()];
 }
 function stopped() {
   const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed", part: 100, color: "#ff6b6b" });
