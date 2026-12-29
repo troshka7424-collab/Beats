@@ -140,14 +140,12 @@ const press = (name, d, f, c = "") => h("button", { type: "button", class: "ctl 
 const bar = { art: h("div", { class: "art" }), title: h("b", {}), sub: h("small", {}), now: h("time", {}, "0:00"), end: h("time", {}, "0:00"), slide: h("input", { type: "range", min: "0", max: "1000", value: "0", "aria-label": "Place in the beat" }), play: press("Play", PLAY, () => toggle(), "main"), back: press("Previous beat", BACK, () => back()), next: press("Next beat", NEXT, () => skip(1)) };
 const deck = h("section", { id: "player", "aria-label": "Player", hidden: true }, h("div", { class: "what" }, bar.art, h("div", {}, bar.title, bar.sub)), h("div", { class: "keys" }, bar.back, bar.play, bar.next), h("div", { class: "line" }, bar.now, bar.slide, bar.end));
 document.body.append(deck);
-let idle = true;                                                  // nothing was played yet: the newest beat is ready in the player
+let idle = true;                                                  // nothing was played yet: the first song of the page is ready in the player
 const playable = e => e.tracks.filter(x => x.file).map(x => ({ ...x, ep: e.ep, cover: e.cover }));
-function offer() {
-  if (idle) {
-    const p = page(), here = p.name === "project" ? S.eps.find(x => x.ep === p.id) : p.name === "single" ? S.singles.find(x => x.ep === p.id) : null, e = [here, ...S.eps, ...S.singles].find(x => x && x.tracks.some(t => t.file));
-    Q = e ? playable(e) : []; at = e ? 0 : -1;
-  }
-  deck.hidden = at < 0; document.body.classList.toggle("playing", at >= 0);
+function offer() {                                                 // only on a project or a single, never on Home or Create
+  const p = page(), here = p.name === "project" ? S.eps.find(x => x.ep === p.id) : p.name === "single" ? S.singles.find(x => x.ep === p.id) : null;
+  if (idle) { Q = here ? playable(here) : []; at = Q.length ? 0 : -1; }
+  const show = !!here && at >= 0; deck.hidden = !show; document.body.classList.toggle("playing", show);
 }
 
 async function fetchBeat(t) {
@@ -156,7 +154,7 @@ async function fetchBeat(t) {
   return sound.get(id);
 }
 async function start(list, i) {
-  Q = list; at = i; ready = idle = false; const me = ++turn, t = Q[at]; deck.hidden = false; document.body.classList.add("playing");
+  Q = list; at = i; ready = idle = false; const me = ++turn, t = Q[at]; offer();
   A.src = silence; A.play().catch(() => {}); light();                    // a phone only allows sound that starts with the tap
   try {
     const u = await fetchBeat(t); if (me !== turn) return;
