@@ -110,8 +110,8 @@ const page = () => { const [, a, b] = location.hash.split("/"); return { name: [
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
 const ARROW = "M15.7 4.3a1 1 0 0 1 0 1.4L9.4 12l6.3 6.3a1 1 0 1 1-1.4 1.4l-7-7a1 1 0 0 1 0-1.4l7-7a1 1 0 0 1 1.4 0z";
 // the arrow and the phone's own back button do the same: one step back to Home. "came" is true when Home is the page right behind this one
-let came = !!history.state?.came;
-const goBack = e => { e.preventDefault(); if (came) history.back(); else location.replace("#/"); };
+let came = !!history.state?.came, going = false;
+const goBack = e => { e.preventDefault(); if (came) { going = true; history.back(); } else location.replace("#/"); };
 const top_ = (t, more) => h("header", { class: "top" }, h("a", { class: "back", href: "#/", "aria-label": "Back", onclick: goBack }, shape(ARROW)), h("div", {}, h("h1", {}, t), more), logo());
 const say = () => !key && wrong && h("p", { class: "say bad", role: "alert" }, wrong);     // only where the key goes in
 const left = () => S.suno && h("p", { class: "left" }, [[S.suno.credits, "credit"], [S.suno.downloads, "download"]].map(([n, w]) => h("span", {}, n0(n) + " " + w + (n === 1 ? "" : "s"))));      // what is left on Suno
@@ -296,6 +296,7 @@ function draw(focus) {
 addEventListener("hashchange", e => {
   const inside = u => /^#\/(create|project|single)/.test(new URL(u).hash);
   came = inside(e.newURL) && (inside(e.oldURL) ? came : true); history.replaceState({ came }, "");
+  if (going) { going = false; if (inside(e.newURL)) return location.replace("#/"); }          // the arrow always ends on Home
   wrong = ""; draw();
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) watch(); });
