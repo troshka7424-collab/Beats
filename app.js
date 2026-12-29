@@ -196,7 +196,13 @@ function create() {
   const ready_ = () => { go.disabled = busyTap || !S.styles.length || !typed.trim() || (single && !picked.length); };
   box.value = typed; box.addEventListener("input", () => { typed = box.value; ready_(); }); ready_();
   return [top_("Create", left()), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), box, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
-    h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => { const on = picked.includes(s.name); return h("button", { type: "button", class: "pick tap", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s), css: on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {} }, s.top && h("small", {}, "Best seller"), s.short); }))); })),
+    h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => {
+      const n = picked.filter(x => x === s.name).length, on = n > 0, look = on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {};
+      const best = s.top && h("small", {}, "Best seller"), name = h("button", { type: "button", class: "name_", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s) }, s.short);
+      if (single) return h("div", { class: "pick tap", css: look }, best, name);
+      const step = (sign, word, off, go_) => h("button", { type: "button", "aria-label": `${word} ${s.short}`, disabled: off, "data-k": s.name + sign, onclick: go_ }, sign);          // more than one song of the same style
+      return h("div", { class: "pick many tap" + (on ? " on" : ""), css: look }, best, on && h("div", { class: "step" }, step("−", "One less", false, () => { const at_ = picked.lastIndexOf(s.name); picked = picked.filter((_, k) => k !== at_); draw(n > 1 ? s.name + "−" : s.name); }), h("b", {}, String(n)), step("+", "One more", picked.length >= MAX, () => { if (picked.length < MAX) { picked = [...picked, s.name]; draw(s.name + "+"); } })), name);
+    }))); })),
     say(), go];
 }
 function rows(beats) {
