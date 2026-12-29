@@ -171,7 +171,7 @@ let shownArt = "";
 function light() {
   const t = Q[at]; root.querySelectorAll(".song[data-id]").forEach(e => { const on = !!t && e.dataset.id === idOf(t); e.classList.toggle("on", on); e.setAttribute("aria-pressed", String(on && ready && !A.paused)); });
   if (!t) return;
-  const go = ready && !A.paused, len = ready ? A.duration : NaN, name = go ? "Pause" : "Play"; bar.title.textContent = t.title; bar.sub.textContent = ready ? t.ep : "Loading";
+  const go = ready && !A.paused, len = ready ? A.duration : NaN, name = go ? "Pause" : "Play"; bar.title.textContent = t.title; bar.sub.textContent = !ready ? "Loading" : t.ep === t.title ? "Single" : t.ep;
   if (bar.play.getAttribute("aria-label") !== name) { bar.play.setAttribute("aria-label", name); bar.play.querySelector("path").setAttribute("d", go ? PAUSE : PLAY); }
   bar.play.disabled = bar.slide.disabled = !ready; bar.next.disabled = !Q[at + 1];
   if (!sliding) { bar.slide.value = ready && len ? Math.round(1000 * A.currentTime / len) : 0; bar.now.textContent = clock(ready ? A.currentTime : 0); }
