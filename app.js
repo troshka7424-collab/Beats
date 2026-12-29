@@ -11,7 +11,8 @@ const mem = {                                                   // light things 
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
-let S = mem.get("shown5", { eps: [], styles: [], songs: [], money: [], next: "" });    // what was shown last time, until the new answer is in
+for (const k of ["shown", "shown3", "shown4", "shown5"]) mem.del(k);          // older copies on this device, some with amounts in them
+let S = mem.get("shown6", { eps: [], styles: [], songs: [], money: [], next: "" });    // what was shown last time, until the new answer is in
 let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false;
 const covers = new Map();
 
@@ -54,7 +55,7 @@ async function load() {
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, styles, songs, money,  next: st.next_project }; mem.set("shown5", S);
+  S = { eps, styles, songs, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown6", S);
   if (Date.now() / 1000 - yt.at > 43200 && Date.now() - (mem.get("counted") || 0) > 3600000) {        // numbers older than half a day: GitHub reads the channel again
     mem.set("counted", Date.now()); ask("/actions/workflows/youtube.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 75000)).catch(() => {});
   }
@@ -115,7 +116,7 @@ function home() {
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation")), say(),
     h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : "#/project/" + letter(n.ep), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), n.views != null && h("small", {}, count(n.views)), pill(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, letter(n.ep))),
       h("div", { class: "tiles" }, rest.map(tile))),
-    h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.slice(0, 10).map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title), h("em", {}, "R" + n0(Math.round(r.earned)))))))) : null,
+    h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null,
     S.songs.length ? h("section", { class: "group" }, h("h2", {}, "YouTube views"), h("ul", { class: "list" }, S.songs.map(t => h("li", {}, h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, t.views == null ? "" : n0(t.views))))))) : null)];
 }
 
