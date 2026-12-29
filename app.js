@@ -103,7 +103,7 @@ async function make(styles, single = false, name = "") {
 const page = () => { const [, a, b] = location.hash.split("/"); return { name: ["create", "project", "single"].includes(a) ? a : "home", id: b && decodeURIComponent(b) }; };
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
 const top_ = (t, more) => h("header", { class: "top" }, h("div", {}, h("h1", {}, t), more), logo());
-const say = () => wrong && h("p", { class: "say bad", role: "alert" }, wrong);
+const say = () => !key && wrong && h("p", { class: "say bad", role: "alert" }, wrong);     // only where the key goes in
 const colour = n => TILES[hue(n)], glow = n => GLOW[hue(n)];
 
 function coverOf(e, cls) {
@@ -188,7 +188,7 @@ function create() {
   const kind = (name, v) => h("button", { type: "button", "aria-pressed": String(single === v), "data-k": "k" + name, onclick: () => { mem.set("kind", v ? "single" : "ep"); picked = null; drawn = ""; draw("k" + name); } }, name);
   const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Afro", "Rap and trap", "Drill", ...S.styles.map(s => s.group)])];
   const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (single) picked = [s.name]; else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
-  const box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: single ? "Single name" : "EP name", "aria-label": single ? "Single name" : "EP name", autocomplete: "off", "data-k": "name" }), go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, typed.trim()) }, single ? "Make single" : "Make EP");
+  const box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: single ? "Single name" : "EP name", "aria-label": single ? "Single name" : "EP name", autocomplete: "off", "data-k": "name" }), go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, typed.trim()) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
   const ready_ = () => { go.disabled = busyTap || !S.styles.length || !typed.trim() || (single && !picked.length); };
   box.value = typed; box.addEventListener("input", () => { typed = box.value; ready_(); }); ready_();
   return [top_("Create"), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), box, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
@@ -205,7 +205,7 @@ function making() {
 }
 function stopped() {
   const beats = progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
-  return [top_("It stopped"), beats.length ? rows(beats) : null, h("p", { class: "say bad" }, progress?.why || "Something went wrong on GitHub."), say(),
+  return [top_("It stopped"), beats.length ? rows(beats) : null,
     h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single), progress?.name || mem.get("asked")?.name || "") }, "Try again"),
     h("a", { class: "link", href: "#/create", onclick: () => { mem.set("seen", run.id); draw(); } }, "Choose styles again")];
 }
