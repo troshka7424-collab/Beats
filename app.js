@@ -55,7 +55,7 @@ async function load() {
   const seen = new Set((yt.releases || []).map(r => same(r.title)));
   const singles = (st.singles || []).filter(x => !seen.has(same(x.title))).reverse().map(x => ({ ep: x.title, single: true, tag: x.release_tag, cover: false, url: null, views: null, tracks: [{ title: x.title, style: x.tracks[0].category, url: null, views: null, file: "1.mp3", from: x.songs }] }));
   const tracksMade = [...st.eps, ...(st.singles || [])].flatMap(e => Array.isArray(e.tracks) ? e.tracks : []);
-  const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", n: prompts.indexOf(p), made: tracksMade.filter(t => t.category === p.name).length, at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
+  const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, group: l.group || (/pain/i.test(p.name) ? "Pain" : /drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", n: prompts.indexOf(p), made: tracksMade.filter(t => t.category === p.name).length, at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
   const link = new Map((yt.releases || []).map(r => [same(r.title), r.url])), at = new Map(yt.eps.flatMap(e => e.songs.map(x => [same(x.title), x.url]))), money = sales.songs.map(r => ({ title: r.title, earned: r.earned, url: at.get(same(r.title)) || link.get(same(r.title)) || link.get(same(r.release)) || null })).sort((a, b) => b.earned - a.earned);
   // which style a release belongs to is read from the words in its title; the style that earned most is the best seller
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
@@ -206,11 +206,10 @@ A.addEventListener("timeupdate", () => { light(); if (ready && Q[at + 1] && A.cu
 A.addEventListener("ended", () => { if (!ready) return; if (Q[at + 1]) skip(1); else { A.currentTime = 0; light(); } });
 addEventListener("keydown", e => { if (e.code === "Space" && at >= 0 && !e.target.closest("button, a, input, textarea")) { e.preventDefault(); toggle(); } });
 
-// the six styles a new EP starts with: the three that are always there, then the ones made least, at most two drills
+// the focus is pain: a new EP starts with six pain songs, every pain style in turn
 function six() {
-  const by = [...S.styles].sort((a, b) => a.n - b.n), out = by.filter(s => s.core).map(s => s.name); let drills = 0;
-  for (const s of by.filter(s => !s.core).sort((a, b) => a.made - b.made || a.n - b.n)) { const d = /drill/i.test(s.name); if (out.length < MAX && !(d && drills > 1)) { out.push(s.name); drills += d; } }
-  return out;
+  const pain = S.styles.filter(s => s.group === "Pain").sort((a, b) => a.n - b.n).map(s => s.name);
+  return pain.length ? Array.from({ length: MAX }, (_, i) => pain[i % pain.length]) : [];
 }
 const clean = v => v.replace(/[^\p{L}\p{N}_ '&.,!()-]/gu, "");
 function create() {
@@ -220,7 +219,7 @@ function create() {
   const single = mem.get("kind") === "single", most = single ? 1 : MAX, best = S.styles.find(s => s.top) || S.styles[0];
   picked ??= single ? (best ? [best.name] : []) : six();
   const kind = (name, v) => h("button", { type: "button", "aria-pressed": String(single === v), "data-k": "k" + name, onclick: () => { mem.set("kind", v ? "single" : "ep"); picked = null; drawn = ""; draw("k" + name); } }, name);
-  const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Afro", "Rap and trap", "Drill", ...S.styles.map(s => s.group)])];
+  const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Pain", "Rap and trap", "Afro", "Drill", ...S.styles.map(s => s.group)])];
   const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (single) picked = [s.name]; else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
   const what = "EP name", box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: what, "aria-label": what, autocomplete: "off", "data-k": "name" }), taken = h("em", {}), field = h("div", { class: "field" }, box, taken);
   const go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, single ? "" : typed.trim()) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
