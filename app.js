@@ -11,8 +11,8 @@ const mem = {                                                   // light things 
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
-for (const k of ["shown", "shown3", "shown4", "shown5", "shown6"]) mem.del(k);          // older copies on this device, some with amounts in them
-let S = mem.get("shown7", { eps: [], singles: [], styles: [], songs: [], money: [], next: "" });    // what was shown last time, until the new answer is in
+for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7"]) mem.del(k);          // older copies on this device, some with amounts in them
+let S = mem.get("shown8", { eps: [], singles: [], styles: [], money: [], next: "" });    // what was shown last time, until the new answer is in
 let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false;
 const covers = new Map();
 
@@ -49,19 +49,16 @@ async function load() {
   const from = letter(st.next_project).charCodeAt(0), age = e => (letter(e.ep).charCodeAt(0) - from + 25) % 26;      // the letters count back, so the next one up is the newest
   const eps = [...all.values()].sort((a, b) => age(a) - age(b)).map(e => { const y = out.get(e.ep); return { ep: e.ep, tag: e.release_tag || null, card: e.card || null, cover: !!e.cover_photo, url: y?.url || null, views: y ? y.views : null,
     tracks: e.tracks.map((t, i) => { const v = y?.songs.find(x => same(x.title) === same(t.title)); return { title: t.title, style: t.category, url: v?.url || null, views: v?.views ?? null, file: e.songs ? `${i + 1}.mp3` : null, from: e.songs || null }; }) }; });
-  // singles: the ones made here that are not out yet first, then everything on the channel, newest first
-  const seen = new Map((yt.releases || []).filter(r => r.songs === 1 && !isEp(r.title)).map(r => [same(r.title), r])), mine = (st.singles || []).slice().reverse();
-  const one = (title, made, y) => ({ ep: title, single: true, tag: made?.release_tag || null, card: null, cover: false, url: y?.url || null, views: y?.views ?? null, tracks: [{ title, style: made?.tracks[0].category || null, url: y?.url || null, views: y?.views ?? null, file: made?.songs ? "1.mp3" : null, from: made?.songs || null }] });
-  const made = new Map(mine.map(x => [same(x.title), x]));
-  const singles = [...mine.filter(x => !seen.has(same(x.title))).map(x => one(x.title, x, null)), ...[...seen].map(([k, r]) => one(r.title, made.get(k), r))];
-  const songs = yt.eps.flatMap(e => e.songs).sort((a, b) => (b.views || 0) - (a.views || 0));
+  // singles made here that are not on the channel yet; once a single is out it leaves Home
+  const seen = new Set((yt.releases || []).map(r => same(r.title)));
+  const singles = (st.singles || []).filter(x => !seen.has(same(x.title))).reverse().map(x => ({ ep: x.title, single: true, tag: x.release_tag, card: null, cover: false, url: null, views: null, tracks: [{ title: x.title, style: x.tracks[0].category, url: null, views: null, file: "1.mp3", from: x.songs }] }));
   const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, color: l.color || "#d5dbe8", group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
   const link = new Map((yt.releases || []).map(r => [same(r.title), r.url])), at = new Map(yt.eps.flatMap(e => e.songs.map(x => [same(x.title), x.url]))), money = sales.songs.map(r => ({ title: r.title, earned: r.earned, url: at.get(same(r.title)) || link.get(same(r.title)) || link.get(same(r.release)) || null })).sort((a, b) => b.earned - a.earned);
   // which style a release belongs to is read from the words in its title; the style that earned most is the best seller
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, singles, styles, songs, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown7", S);
+  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown8", S);
   if (Date.now() / 1000 - yt.at > 43200 && Date.now() - (mem.get("counted") || 0) > 3600000) {        // numbers older than half a day: GitHub reads the channel again
     mem.set("counted", Date.now()); ask("/actions/workflows/youtube.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 75000)).catch(() => {});
   }
@@ -116,20 +113,14 @@ function coverOf(e, cls) {
 const status = e => e.url ? "Live" : e.making ? "Making" : running() && progress?.ep === e.ep && !progress.test ? "Making" : "Ready";
 const pill = e => { const s = status(e); return h("span", { class: "pill " + s.toLowerCase() }, s === "Ready" ? "Not out yet" : s); };
 const n0 = n => n.toLocaleString("en"), count = n => n == null ? null : n0(n) + (n === 1 ? " view" : " views"), out_ = { target: "_blank", rel: "noopener" };
-const open_ = new Set();
-function chart(name, all, row) {
-  if (!all.length) return null; const few = !open_.has(name) && all.length > 12;
-  return h("section", { class: "group" }, h("h2", {}, name), h("ul", { class: "list" }, (few ? all.slice(0, 10) : all).map(x => h("li", {}, row(x))), few && h("li", {}, h("button", { type: "button", class: "song all", onclick: () => { open_.add(name); drawn = ""; draw(); } }, h("b", {}, "Show all")))));
-}
 function home() {
   const lone = progress ? progress.single : mem.get("asked")?.single, soon = progress?.ep || S.next, [n, ...rest] = running() && !lone && !progress?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
   const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: "#/project/" + letter(e.ep) }), css: { background: colour(letter(e.ep)), boxShadow: `0 10px 22px ${glow(letter(e.ep))}` } }, e.ep, e.views != null && h("small", {}, count(e.views)), pill(e), h("i", { "aria-hidden": "true" }, letter(e.ep)));
+  const waiting = e => { const c = S.styles.find(x => x.name === e.tracks[0].style)?.color || "#d5dbe8"; return h("a", { class: "tile tap", href: "#/single/" + encodeURIComponent(e.ep), css: { background: c, boxShadow: `0 10px 22px ${c}` } }, e.ep, pill(e)); };
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation")), say(),
     h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : "#/project/" + letter(n.ep), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), n.views != null && h("small", {}, count(n.views)), pill(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, letter(n.ep))),
-      h("div", { class: "tiles" }, rest.map(tile))),
-    h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null,
-    chart("Singles", S.singles, e => e.url && !e.tracks[0].file ? h("a", { class: "song", href: e.url, ...out_ }, h("b", {}, e.ep), h("em", {}, count(e.views) || "Live")) : h("a", { class: "song", href: "#/single/" + encodeURIComponent(e.ep) }, h("b", {}, e.ep), h("em", {}, e.url ? count(e.views) || "Live" : "Not out yet"))),
-    chart("EP songs", S.songs, t => h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, count(t.views) || ""))))];
+      h("div", { class: "tiles" }, S.singles.map(waiting), rest.map(tile))),
+    h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null)];
 }
 
 // ---- the player: one bar that stays while you move around the app

@@ -42,7 +42,6 @@ h1, h2, p { margin: 0 }
 .kind button { height: 40px; border: 0; border-radius: 20px; background: none; font-size: 15px; font-weight: 700; color: #5b6070; cursor: pointer }
 .kind button[aria-pressed=true] { background: #fff; color: #16181d; box-shadow: 0 2px 6px rgba(22, 24, 29, .12) }
 .bars.one { grid-template-columns: 1fr }
-.song.all { justify-content: center }
 .bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px }
 .bars span { height: 12px; border-radius: 6px; background: #dfe3ec; transition: background-color .18s ease }
 .groups { display: flex; flex-direction: column; gap: 18px }
@@ -137,9 +136,8 @@ nav a[aria-current] { background: #16181d; color: #fff }
   .bars span { height: 16px; border-radius: 8px }
   .go { max-width: 420px; align-self: center; margin: 0 auto }
   .beats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
-  .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start }
-  .charts .song { font-size: 16px; line-height: 20px; min-height: 58px; padding: 8px 18px }
-  .charts .song em { font-size: 14px }
+  .charts .list { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, auto) }
+  .charts .list li:nth-child(6) { border-top: 0 }
   .kind { width: 320px }
   .pick small { font-size: 12px }
   .project { display: grid; grid-template-columns: 420px 1fr; gap: 44px; align-items: center }
