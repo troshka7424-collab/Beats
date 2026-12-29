@@ -204,7 +204,7 @@ function making() {
   return [top_("Making it"), rows(beats), say()];
 }
 function stopped() {
-  const beats = progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
+  const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed" });
   return [top_("It stopped"), beats.length ? rows(beats) : null,
     h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single), progress?.name || mem.get("asked")?.name || "") }, "Try again"),
     h("a", { class: "link", href: "#/create", onclick: () => { mem.set("seen", run.id); draw(); } }, "Choose styles again")];
