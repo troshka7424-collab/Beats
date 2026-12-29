@@ -197,14 +197,14 @@ function create() {
 }
 function rows(beats) {
   return h("div", { class: "beats" }, beats.map(b => { const s = S.styles.find(x => x.name === b.style) || { short: b.style, color: "#d5dbe8" };
-    return h("div", { class: "beat" }, h("div", { class: "fill", "aria-hidden": "true", css: { background: s.color, width: (b.part || 0) + "%" } }), h("div", {}, h("b", {}, s.short), h("small", {}, b.state))); }));
+    return h("div", { class: "beat" }, h("div", { class: "fill", "aria-hidden": "true", css: { background: b.color || s.color, width: (b.part || 0) + "%" } }), h("div", {}, h("b", {}, s.short), h("small", {}, b.state))); }));
 }
 function making() {
   const beats = (starting() ? null : progress)?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
   return [top_("Making it"), rows(beats), say()];
 }
 function stopped() {
-  const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed" });
+  const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed", part: 100, color: "#ff6b6b" });
   return [top_("It stopped"), beats.length ? rows(beats) : null,
     h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single), progress?.name || mem.get("asked")?.name || "") }, "Try again"),
     h("a", { class: "link", href: "#/create", onclick: () => { mem.set("seen", run.id); draw(); } }, "Choose styles again")];
