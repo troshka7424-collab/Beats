@@ -11,7 +11,7 @@ const mem = {                                                   // light things 
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
-let S = mem.get("shown3", { eps: [], styles: [], songs: [], next: "" });    // what was shown last time, until the new answer is in
+let S = mem.get("shown5", { eps: [], styles: [], songs: [], money: [], next: "" });    // what was shown last time, until the new answer is in
 let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false;
 const covers = new Map();
 
@@ -39,7 +39,8 @@ const raw = (path, ref) => ask(`/contents/${path.split("/").map(encodeURICompone
 const letter = ep => ep.trim().split(" ").pop();
 async function load() {
   const file = (p, ref) => raw(p, ref).then(r => r.json());
-  const [st, look, prompts, yt] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("youtube.json", "app").catch(e => { if (e.status === 404) return { at: 0, eps: [] }; throw e; })]);
+  const none = d => e => { if (e.status === 404) return d; throw e; };
+  const [st, look, prompts, sales, yt] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] }))]);
   const all = new Map(), out = new Map(yt.eps.map(e => [e.ep, e])), same = t => t.toLowerCase().replace(/[^a-z]+/g, " ").trim();
   for (const e of yt.eps) all.set(e.ep, { ep: e.ep, tracks: [] });                                   // every EP on the channel
   for (const e of st.eps) if (Array.isArray(e.tracks)) all.set(e.ep, e);                             // and every EP made here
@@ -48,7 +49,12 @@ async function load() {
     tracks: e.tracks.map((t, i) => { const v = y?.songs.find(x => same(x.title) === same(t.title)); return { title: t.title, style: t.category, url: v?.url || null, views: v?.views ?? null, file: e.songs ? `${i + 1}.mp3` : null, from: e.songs || null }; }) }; });
   const songs = yt.eps.flatMap(e => e.songs).sort((a, b) => (b.views || 0) - (a.views || 0));
   const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, color: l.color || "#d5dbe8", group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
-  S = { eps, styles, songs, next: st.next_project }; mem.set("shown3", S);
+  const link = new Map((yt.releases || []).map(r => [same(r.title), r.url])), at = new Map(yt.eps.flatMap(e => e.songs.map(x => [same(x.title), x.url]))), money = sales.songs.map(r => ({ title: r.title, earned: r.earned, url: at.get(same(r.title)) || link.get(same(r.title)) || link.get(same(r.release)) || null })).sort((a, b) => b.earned - a.earned);
+  // which style a release belongs to is read from the words in its title; the style that earned most is the best seller
+  const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
+  for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
+  const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
+  S = { eps, styles, songs, money,  next: st.next_project }; mem.set("shown5", S);
   if (Date.now() / 1000 - yt.at > 43200 && Date.now() - (mem.get("counted") || 0) > 3600000) {        // numbers older than half a day: GitHub reads the channel again
     mem.set("counted", Date.now()); ask("/actions/workflows/youtube.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 75000)).catch(() => {});
   }
@@ -109,7 +115,8 @@ function home() {
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation")), say(),
     h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : "#/project/" + letter(n.ep), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), n.views != null && h("small", {}, count(n.views)), pill(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, letter(n.ep))),
       h("div", { class: "tiles" }, rest.map(tile))),
-    S.songs.length ? h("section", { class: "group" }, h("h2", {}, "YouTube views"), h("ul", { class: "list" }, S.songs.map(t => h("li", {}, h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, t.views == null ? "" : n0(t.views))))))) : null];
+    h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.slice(0, 10).map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title), h("em", {}, "R" + n0(Math.round(r.earned)))))))) : null,
+    S.songs.length ? h("section", { class: "group" }, h("h2", {}, "YouTube views"), h("ul", { class: "list" }, S.songs.map(t => h("li", {}, h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, t.views == null ? "" : n0(t.views))))))) : null)];
 }
 
 // ---- the player: one bar that stays while you move around the app
@@ -173,7 +180,7 @@ function create() {
   const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Afro", "Rap and trap", "Drill", ...S.styles.map(s => s.group)])];
   const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
   return [top_(S.next), h("div", { class: "bars", "aria-hidden": "true" }, Array.from({ length: MAX }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
-    h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => { const on = picked.includes(s.name); return h("button", { type: "button", class: "pick tap", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s), css: on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {} }, s.short); }))); })),
+    h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => { const on = picked.includes(s.name); return h("button", { type: "button", class: "pick tap", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s), css: on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {} }, s.top && h("small", {}, "Best seller"), s.short); }))); })),
     say(), h("button", { type: "button", class: "go tap", "data-k": "go", disabled: busyTap || !S.styles.length, onclick: () => make(picked) }, "Make EP")];
 }
 function rows(beats) {

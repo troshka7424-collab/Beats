@@ -63,6 +63,10 @@ h1, h2, p { margin: 0 }
 .list li + li { border-top: 1px solid #eceff5 }
 .song { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 50px; padding: 8px 20px; border: 0; background: none; text-align: left; font-size: 16px; line-height: 20px; cursor: pointer }
 span.song { cursor: default }
+.song i { flex: none; width: 24px; font-style: normal; font-weight: 800; color: #16181d }
+.song i + b { flex: 1 }
+.charts { display: flex; flex-direction: column; gap: 18px }
+.pick small { display: block; width: fit-content; margin: 0 auto 4px; padding: 0 8px; border-radius: 9px; background: #16181d; color: #fff; font-size: 11px; line-height: 18px; font-weight: 700 }
 .song b { position: relative; font-weight: 600 }
 .song em { position: relative; flex: none; font-style: normal; font-size: 15px; color: #5b6070; font-variant-numeric: tabular-nums }
 .list li { display: flex; align-items: center }
@@ -128,6 +132,9 @@ nav a[aria-current] { background: #16181d; color: #fff }
   .bars span { height: 16px; border-radius: 8px }
   .go { max-width: 420px; align-self: center; margin: 0 auto }
   .beats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start }
+  .charts .song { font-size: 17px; min-height: 54px }
+  .pick small { font-size: 12px }
   .project { display: grid; grid-template-columns: 420px 1fr; gap: 44px; align-items: center }
   .project.plain { grid-template-columns: 1fr; max-width: 640px; width: 100%; margin: 0 auto }
   .cover { width: 420px; height: 420px }
