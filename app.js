@@ -95,13 +95,13 @@ async function watch() {
 }
 // saved titles: done when the new zip is there; after a failure the typed titles come back, ready to save again
 async function renamed() {
-  const r = renaming(), e = S.eps.find(x => x.ep === r.ep), one = S.singles.find(x => x.ep === r.titles[0] && x.tag !== r.tag);
-  if ((e && e.tag !== r.tag) || one) {
-    mem.del("renaming"); for (const q of Q) { const t = [...S.eps, ...S.singles].flatMap(x => x.tracks).find(x => x.file && idOf(x) === idOf(q)); if (t) { q.title = t.title; if (one && q.ep === r.ep) q.ep = one.ep; } }
-    const p = page(); if (one && p.name === "single" && p.id === r.ep && r.ep !== one.ep) location.replace("#/single/" + encodeURIComponent(one.ep)); return;
+  const r = renaming(), to = S.eps.find(x => x.ep === (r.name || r.ep) && x.tag !== r.tag) || S.singles.find(x => x.ep === r.titles[0] && x.tag !== r.tag);
+  if (to) {
+    mem.del("renaming"); for (const q of Q) { const t = [...S.eps, ...S.singles].flatMap(x => x.tracks).find(x => x.file && idOf(x) === idOf(q)); if (t) { q.title = t.title; if (q.ep === r.ep) q.ep = to.ep; } }
+    const p = page(); if (/^(project|single)$/.test(p.name) && p.id === r.ep && r.ep !== to.ep) location.replace(`#/${p.name}/` + encodeURIComponent(to.ep)); return;
   }
   const x = (await (await ask("/actions/workflows/rename.yml/runs?per_page=1")).json()).workflow_runs?.[0], stop = x && Date.parse(x.created_at) > r.at - 20000 && x.status === "completed" && x.conclusion !== "success";
-  if (stop || Date.now() - r.at > 420000) { mem.del("renaming"); draft = { ep: r.ep, titles: r.titles, failed: true }; }
+  if (stop || Date.now() - r.at > 420000) { mem.del("renaming"); draft = { ep: r.ep, titles: r.titles, name: r.name, failed: true }; }
 }
 const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), renaming() ? 4000 : running() ? (progress?.beats?.every(b => b.state === "Done") ? 3000 : 6000) : fresh ? 60000 : 6000); };
 async function make(styles, single = false, name = "", titles = "") {
@@ -258,36 +258,45 @@ function stopped() {
 const zips = new Map(); let draft = null;                         // the titles he typed and did not save yet
 const renaming = e => { const r = mem.get("renaming"); return r && (!e || r.ep === e.ep) ? r : null; };
 const fit = el => { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; };
-async function save(e, titles) {
+async function save(e, titles, name) {
   if (busyTap) return; busyTap = true;
-  try { await ask("/actions/workflows/rename.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { ep: e.ep, titles: titles.join("|") } }) }); mem.set("renaming", { ep: e.ep, titles, tag: e.tag, at: Date.now() }); draft = null; }
-  catch { draft = { ep: e.ep, titles, failed: true }; }
+  try { await ask("/actions/workflows/rename.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { ep: e.ep, titles: titles.join("|"), name } }) }); mem.set("renaming", { ep: e.ep, titles, name, tag: e.tag, at: Date.now() }); draft = null; }
+  catch { draft = { ep: e.ep, titles, name, failed: true }; }
   finally { busyTap = false; drawn = ""; draw(); again(); }
 }
 const loader = () => h("div", { class: "load", role: "status", "aria-label": "Loading" }, h("span", { class: "eq", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {}), h("i", {}), h("i", {})));
 function project(e) {
   if (!e) return home();
   const pic = coverOf(e, "cover"), busy = renaming(e), was = e.tracks.map(t => t.title), can = !!e.tag && !e.url && !busy;
-  const names = busy ? busy.titles : draft?.ep === e.ep ? draft.titles : [...was], mine = new Set(was.map(keyOf)), have = new Set(S.have.filter(k => !mine.has(k)));
-  const get = h("a", { class: "go tap", target: "_blank", rel: "noopener", hidden: true }, "Download"), keep = h("button", { type: "button", class: "go tap", hidden: true, onclick: () => save(e, names.map(t => t.trim().replace(/\s+/g, " "))) }, draft?.ep === e.ep && draft.failed ? "Try again" : was.length > 1 ? "Save names" : "Save name");
+  const names = busy ? busy.titles : draft?.ep === e.ep ? draft.titles : [...was], mine = new Set(was.map(keyOf)), have = new Set(S.have.filter(k => !mine.has(k))), tidy = t => t.trim().replace(/\s+/g, " ");
+  let call = (busy || (draft?.ep === e.ep ? draft : {})).name || e.ep; const typed_ = () => { draft = { ep: e.ep, titles: names, name: call }; };      // the name of the project itself
+  const get = h("a", { class: "go tap", target: "_blank", rel: "noopener", hidden: true }, "Download"), keep = h("button", { type: "button", class: "go tap", hidden: true, onclick: () => save(e, names.map(tidy), tidy(call) === e.ep ? "" : tidy(call)) }, draft?.ep === e.ep && draft.failed ? "Try again" : was.length > 1 ? "Save names" : "Save name");
   const zip = () => { const u = zips.get(e.tag); if (u) get.href = u; get.hidden = !u || !!busy || !keep.hidden; };
   if (e.tag && !zips.has(e.tag)) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { zips.set(e.tag, a.browser_download_url); zip(); } }).catch(() => {});
   const lines = e.tracks.map((t, n) => {
     const box = h("textarea", { class: "title_", rows: "1", maxlength: "60", readonly: !can, "aria-label": `Title of song ${n + 1}`, autocomplete: "off", enterkeyhint: "done", "data-k": "t" + n }), em = h("em", {}); box.value = names[n];
-    box.addEventListener("input", () => { const v = clean(box.value); if (v !== box.value) box.value = v; names[n] = v; draft = { ep: e.ep, titles: names }; fit(box); check(); });
+    box.addEventListener("input", () => { const v = clean(box.value); if (v !== box.value) box.value = v; names[n] = v; typed_(); fit(box); check(); });
     box.addEventListener("keydown", k => { if (k.key === "Enter") { k.preventDefault(); box.blur(); } });
     box.addEventListener("blur", () => { if (!box.value.trim()) { box.value = names[n] = was[n]; fit(box); check(); } });
     const li = h("li", {}, was.length > 1 && h("i", { class: "num" }, String(n + 1)), t.file && h("button", { type: "button", class: "tri", "data-id": idOf(t), "aria-label": `Play ${t.title}`, "aria-pressed": "false", onclick: () => tapBeat(e, t) }, shape(PLAY)), box, em, can && h("span", { class: "pen", "aria-hidden": "true", onclick: () => box.focus() }, shape(PEN)));
     return { li, em, box };
   });
+  const head = can && !e.single && h("textarea", { class: "title_", rows: "1", maxlength: "40", "aria-label": "Project name", autocomplete: "off", enterkeyhint: "done", "data-k": "ep" }), used = h("em", {});
+  if (head) {
+    head.value = call; head.addEventListener("input", () => { const v = clean(head.value); if (v !== head.value) head.value = v; call = v; typed_(); fit(head); check(); });
+    head.addEventListener("keydown", k => { if (k.key === "Enter") { k.preventDefault(); head.blur(); } });
+    head.addEventListener("blur", () => { if (!slug(head.value)) { head.value = call = e.ep; typed_(); fit(head); check(); } });
+  }
+  const top = top_(head ? h("span", { class: "call" }, head, used, h("span", { class: "pen", "aria-hidden": "true", onclick: () => head.focus() }, shape(PEN))) : call);
   const check = () => {                                          // a title that he already has goes red and can't be saved
-    const keys = names.map(keyOf), bad = keys.map((k, n) => !!k && (have.has(k) || keys.indexOf(k) !== n)), changed = names.some((t, n) => t.trim() !== was[n]);
+    const keys = names.map(keyOf), bad = keys.map((k, n) => !!k && (have.has(k) || keys.indexOf(k) !== n)), changed = tidy(call) !== e.ep || names.some((t, n) => t.trim() !== was[n]), key_ = slug(call), dup = !!head && key_ !== slug(e.ep) && (S.names.includes(key_) || S.singles.some(x => slug(x.ep) === key_));
+    top.classList.toggle("taken", dup); used.textContent = dup ? "Used" : ""; if (head && head.isConnected) fit(head);
     lines.forEach((l, n) => { l.li.classList.toggle("taken", bad[n]); l.em.textContent = bad[n] ? "Used" : ""; if (l.box.isConnected) fit(l.box); });
-    keep.hidden = !can || !changed; keep.disabled = busyTap || bad.includes(true) || keys.includes(""); zip();
+    keep.hidden = !can || !changed; keep.disabled = busyTap || dup || !key_ || bad.includes(true) || keys.includes(""); zip();
   };
   check();
   const side = h("div", { class: "side" }, pic, keep, get, busy && loader()), list = h("ul", { class: "list songs" }, lines.map(l => l.li));
-  return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic ? [side, list] : [list, side]), say()];
+  return [top, h("div", { class: "project" + (pic ? "" : " plain") }, pic ? [side, list] : [list, side]), say()];
 }
 function gate() {
   const box = h("input", { class: "key", type: "password", name: "key", placeholder: "Your key", "aria-label": "Your key", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
