@@ -45,7 +45,7 @@ const pageOf = e => "#/project/" + encodeURIComponent(e.ep);
 async function load() {
   const file = (p, ref) => raw(p, ref).then(r => r.json());
   const none = d => e => { if (e.status === 404) return d; throw e; };
-  const [st, look, prompts, sales, yt] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] }))]);
+  const [st, look, prompts, sales, yt, suno] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] })), file("suno.json", "app").catch(none(null))]);
   const all = new Map(), out = new Map(yt.eps.map(e => [e.ep, e])), same = t => t.toLowerCase().replace(/[^a-z]+/g, " ").trim();
   for (const e of yt.eps) if (!/^beat dump/i.test(e.ep)) all.set(e.ep, { ep: e.ep, tracks: [] });     // every EP on the channel; the Beat Dumps are not EPs
   for (const e of st.eps) if (Array.isArray(e.tracks)) all.set(e.ep, e);                             // and every EP made here
@@ -61,7 +61,10 @@ async function load() {
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown10", S); fresh = true;
+  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project, suno: suno && { credits: suno.credits, downloads: suno.downloads } }; mem.set("shown10", S); fresh = true;
+  if (!running() && Date.now() / 1000 - (suno?.at || 0) > 3600 && Date.now() - (mem.get("asked balance") || 0) > 600000) {      // the Suno balance is more than an hour old: GitHub reads it again
+    mem.set("asked balance", Date.now()); ask("/actions/workflows/balance.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 45000)).catch(() => {});
+  }
   if (Date.now() / 1000 - yt.at > 43200 && Date.now() - (mem.get("counted") || 0) > 3600000) {        // numbers older than half a day: GitHub reads the channel again
     mem.set("counted", Date.now()); ask("/actions/workflows/youtube.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 75000)).catch(() => {});
   }
@@ -104,6 +107,7 @@ const page = () => { const [, a, b] = location.hash.split("/"); return { name: [
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
 const top_ = (t, more) => h("header", { class: "top" }, h("div", {}, h("h1", {}, t), more), logo());
 const say = () => !key && wrong && h("p", { class: "say bad", role: "alert" }, wrong);     // only where the key goes in
+const left = () => S.suno && h("div", { class: "left" }, [[S.suno.credits, "credit"], [S.suno.downloads, "download"]].map(([n, w]) => h("span", { class: "pill" }, n0(n) + " " + w + (n === 1 ? "" : "s"))));      // what is left on Suno
 const colour = n => TILES[hue(n)], glow = n => GLOW[hue(n)];
 
 function coverOf(e, cls) {
@@ -120,7 +124,7 @@ function home() {
   const p = starting() ? null : progress, lone = p ? p.single : mem.get("asked")?.single, soon = p?.ep || mem.get("asked")?.name || S.next, [n, ...rest] = running() && !lone && !p?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
   const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: pageOf(e) }), css: { background: colour(e.ep), boxShadow: `0 10px 22px ${glow(e.ep)}` } }, e.ep, e.views != null && h("small", {}, count(e.views)), pill(e), h("i", { "aria-hidden": "true" }, mark(e.ep)));
   const waiting = e => { const c = S.styles.find(x => x.name === e.tracks[0].style)?.color || "#d5dbe8"; return h("a", { class: "tile tap", href: "#/single/" + encodeURIComponent(e.ep), css: { background: c, boxShadow: `0 10px 22px ${c}` } }, e.ep, pill(e)); };
-  return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation")), say(),
+  return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation"), left()), say(),
     h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : pageOf(n), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), n.views != null && h("small", {}, count(n.views)), pill(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, mark(n.ep))),
       h("div", { class: "tiles" }, S.singles.map(waiting), rest.map(tile))),
     h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null)];
@@ -191,7 +195,7 @@ function create() {
   const box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: single ? "Single name" : "EP name", "aria-label": single ? "Single name" : "EP name", autocomplete: "off", "data-k": "name" }), go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, typed.trim()) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
   const ready_ = () => { go.disabled = busyTap || !S.styles.length || !typed.trim() || (single && !picked.length); };
   box.value = typed; box.addEventListener("input", () => { typed = box.value; ready_(); }); ready_();
-  return [top_("Create"), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), box, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
+  return [top_("Create", left()), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), box, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
     h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => { const on = picked.includes(s.name); return h("button", { type: "button", class: "pick tap", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s), css: on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {} }, s.top && h("small", {}, "Best seller"), s.short); }))); })),
     say(), go];
 }

@@ -36,6 +36,9 @@ h1, h2, p { margin: 0 }
 .pill.live::before { background: #12a150 }
 .pill.making::before { background: #3d6bff }
 .top .pill { background: #fff }
+.left { display: flex; gap: 8px }
+.left .pill { margin-top: 6px; background: #fff }
+.left .pill::before { display: none }
 .latest .pill { display: flex; margin-top: 10px; background: rgba(255, 255, 255, .92) }
 
 .kind { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 24px; background: #dfe3ec }
