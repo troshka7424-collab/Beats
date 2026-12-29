@@ -89,7 +89,7 @@ async function make(styles) {
 // ---- screens
 const page = () => { const [, a, b] = location.hash.split("/"); return { name: a === "create" || a === "project" ? a : "home", id: b && decodeURIComponent(b) }; };
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
-const top_ = t => h("header", { class: "top" }, h("h1", {}, t), logo());
+const top_ = (t, more) => h("header", { class: "top" }, h("div", {}, h("h1", {}, t), more), logo());
 const say = () => wrong && h("p", { class: "say bad", role: "alert" }, wrong);
 const colour = l => TILES[(l.charCodeAt(0) - 87 + 26 * 4) % 4], glow = l => GLOW[(l.charCodeAt(0) - 87 + 26 * 4) % 4];
 
@@ -99,37 +99,71 @@ function coverOf(e, cls) {
   if (!covers.has(e.ep)) covers.set(e.ep, raw(`covers/${e.ep}.jpg`, "app").then(r => r.blob()).then(b => URL.createObjectURL(b)).catch(() => { covers.delete(e.ep); return null; }));
   covers.get(e.ep).then(u => u ? img.src = u : img.remove()); return img;
 }
+// Making: GitHub is busy with it. Ready: made, zip waiting, not on the channel. Live: it is on the YouTube channel.
+const status = e => e.url ? "Live" : e.making ? "Making" : running() && progress?.ep === e.ep && !progress.test ? "Making" : "Ready";
+const pill = e => { const s = status(e); return h("span", { class: "pill " + s.toLowerCase() }, s === "Ready" ? "Not out yet" : s); };
 const n0 = n => n.toLocaleString("en"), count = n => n == null ? null : n0(n) + (n === 1 ? " view" : " views"), out_ = { target: "_blank", rel: "noopener" };
 function home() {
-  const [n, ...rest] = S.eps;
-  const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: "#/project/" + letter(e.ep) }), css: { background: colour(letter(e.ep)), boxShadow: `0 10px 22px ${glow(letter(e.ep))}` } }, e.ep, e.views != null && h("small", {}, count(e.views)), h("i", { "aria-hidden": "true" }, letter(e.ep)));
+  const soon = progress?.ep || S.next, [n, ...rest] = running() && !progress?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
+  const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: "#/project/" + letter(e.ep) }), css: { background: colour(letter(e.ep)), boxShadow: `0 10px 22px ${glow(letter(e.ep))}` } }, e.ep, e.views != null && h("small", {}, count(e.views)), pill(e), h("i", { "aria-hidden": "true" }, letter(e.ep)));
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation")), say(),
-    h("div", { class: "home" }, n && h("a", { class: "latest tap", href: "#/project/" + letter(n.ep), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("span", {}, n.ep, n.views != null && h("small", {}, count(n.views))), coverOf(n) || h("i", { "aria-hidden": "true" }, letter(n.ep))),
+    h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : "#/project/" + letter(n.ep), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), n.views != null && h("small", {}, count(n.views)), pill(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, letter(n.ep))),
       h("div", { class: "tiles" }, rest.map(tile))),
     S.songs.length ? h("section", { class: "group" }, h("h2", {}, "YouTube views"), h("ul", { class: "list" }, S.songs.map(t => h("li", {}, h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, t.views == null ? "" : n0(t.views))))))) : null];
 }
 
-// ---- playing a beat
-const A = new Audio(), beats_ = new Map(); let now_ = null;       // now_ = the beat that is on: {id, ready}
-const silence = (() => { const b = new Uint8Array(44 + 800).fill(128), d = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => b[o + i] = c.charCodeAt(0)); w(0, "RIFF"); d.setUint32(4, 836, true); w(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, "data"); d.setUint32(40, 800, true); return URL.createObjectURL(new Blob([b], { type: "audio/wav" })); })();
-function light() {
-  root.querySelectorAll(".song[data-id]").forEach(e => { const on = now_?.id === e.dataset.id; e.classList.toggle("on", on); e.setAttribute("aria-pressed", String(on && !A.paused));
-    e.querySelector(".fill").style.width = on && now_.ready && A.duration ? 100 * A.currentTime / A.duration + "%" : "0"; e.querySelector("em").textContent = !on ? "" : !now_.ready ? "Loading" : A.paused ? "Paused" : clock(A.currentTime); });
+// ---- the player: one bar that stays while you move around the app
+const A = new Audio(), sound = new Map(); let Q = [], at = -1, ready = false, turn = 0, sliding = false;
+const silence = (() => { const b = new Uint8Array(844).fill(128), d = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => b[o + i] = c.charCodeAt(0)); w(0, "RIFF"); d.setUint32(4, 836, true); w(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, "data"); d.setUint32(40, 800, true); return URL.createObjectURL(new Blob([b], { type: "audio/wav" })); })();
+const clock = s => isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00", idOf = t => t.from + "/" + t.file;
+const shape = d => { const v = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); v.append(p); return v; };
+const PLAY = "M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z", PAUSE = "M7 5h3.2v14H7zM13.8 5H17v14h-3.2z", BACK = "M6 5.5h2.2v13H6zM19 6.2v11.6a.7.7 0 0 1-1.1.6L9.6 12.6a.7.7 0 0 1 0-1.2l8.3-5.8a.7.7 0 0 1 1.1.6z", NEXT = "M18 5.5h-2.2v13H18zM5 6.2v11.6a.7.7 0 0 0 1.1.6l8.3-5.8a.7.7 0 0 0 0-1.2L6.1 5.6A.7.7 0 0 0 5 6.2z";
+const press = (name, d, f, c = "") => h("button", { type: "button", class: "ctl " + c, "aria-label": name, onclick: f }, shape(d));
+const bar = { art: h("div", { class: "art" }), title: h("b", {}), sub: h("small", {}), now: h("time", {}, "0:00"), end: h("time", {}, "0:00"), slide: h("input", { type: "range", min: "0", max: "1000", value: "0", "aria-label": "Place in the beat" }), play: press("Play", PLAY, () => toggle(), "main"), back: press("Previous beat", BACK, () => back()), next: press("Next beat", NEXT, () => skip(1)) };
+const deck = h("section", { id: "player", "aria-label": "Player", hidden: true }, h("div", { class: "what" }, bar.art, h("div", {}, bar.title, bar.sub)), h("div", { class: "keys" }, bar.back, bar.play, bar.next), h("div", { class: "line" }, bar.now, bar.slide, bar.end));
+document.body.append(deck);
+
+async function fetchBeat(t) {
+  const id = idOf(t);
+  if (!sound.has(id)) { const p = raw(t.file, t.from).then(r => r.arrayBuffer()).then(b => URL.createObjectURL(new Blob([b], { type: "audio/mpeg" }))); sound.set(id, p); p.catch(() => sound.delete(id)); }
+  return sound.get(id);
 }
-const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-async function play(t) {
-  const id = t.from + "/" + t.file;
-  if (now_?.id === id && now_.ready) { A.paused ? await A.play().catch(() => {}) : A.pause(); return light(); }
-  const me = now_ = { id, ready: false }; A.src = silence; A.play().catch(() => {}); light();          // the phone only allows sound that starts with the tap
+async function start(list, i) {
+  Q = list; at = i; ready = false; const me = ++turn, t = Q[at]; deck.hidden = false; document.body.classList.add("playing");
+  A.src = silence; A.play().catch(() => {}); light();                    // a phone only allows sound that starts with the tap
   try {
-    if (!beats_.has(id)) beats_.set(id, URL.createObjectURL(new Blob([await (await raw(t.file, t.from)).arrayBuffer()], { type: "audio/mpeg" })));
-    if (now_ !== me) return; A.src = beats_.get(id); me.ready = true; await A.play();
-    if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: "CVK Instrumentals" });
-  } catch (e) { if (now_ === me && e.name !== "AbortError" && e.name !== "NotAllowedError") { now_ = null; wrong = e.message || "That beat didn't load"; draw(); } }
-  light();
+    const u = await fetchBeat(t); if (me !== turn) return;
+    A.src = u; ready = true; await A.play();
+  } catch (e) { if (me === turn && !["AbortError", "NotAllowedError"].includes(e.name)) { ready = false; bar.sub.textContent = e.message || "It didn't load"; return; } }
+  if (me === turn) { media(t); light(); }
 }
-for (const ev of ["timeupdate", "play", "pause"]) A.addEventListener(ev, light);
-A.addEventListener("ended", () => { if (now_?.ready) { now_ = null; light(); } });
+const toggle = () => { if (!ready) return; A.paused ? A.play().catch(() => {}) : A.pause(); };
+const skip = d => { if (Q[at + d]) start(Q, at + d); };
+const back = () => { if (ready && (A.currentTime > 3 || !Q[at - 1])) { A.currentTime = 0; light(); } else skip(-1); };
+const tapBeat = (e, t) => { const l = e.tracks.filter(x => x.file).map(x => ({ ...x, ep: e.ep, cover: e.cover })), i = l.findIndex(x => idOf(x) === idOf(t)); Q[at] && idOf(Q[at]) === idOf(t) ? toggle() : start(l, i); };
+function media(t) {
+  if (!("mediaSession" in navigator)) return; const m = navigator.mediaSession;
+  m.metadata = new MediaMetadata({ title: t.title, artist: "CVK Instrumentals", album: t.ep, artwork: [{ src: new URL("icons/icon-512.png", location.href).href, sizes: "512x512", type: "image/png" }] });
+  const on = { play: toggle, pause: toggle, previoustrack: Q[at - 1] ? () => skip(-1) : null, nexttrack: Q[at + 1] ? () => skip(1) : null, seekto: d => { A.currentTime = d.seekTime; } };
+  for (const [k, f] of Object.entries(on)) try { m.setActionHandler(k, f); } catch {}
+}
+let shownArt = "";
+function light() {
+  const t = Q[at]; root.querySelectorAll(".song[data-id]").forEach(e => { const on = !!t && e.dataset.id === idOf(t); e.classList.toggle("on", on); e.setAttribute("aria-pressed", String(on && ready && !A.paused)); });
+  if (!t) return;
+  const go = ready && !A.paused, len = ready ? A.duration : NaN, name = go ? "Pause" : "Play"; bar.title.textContent = t.title; bar.sub.textContent = ready ? t.ep : "Loading";
+  if (bar.play.getAttribute("aria-label") !== name) { bar.play.setAttribute("aria-label", name); bar.play.querySelector("path").setAttribute("d", go ? PAUSE : PLAY); }
+  bar.play.disabled = bar.slide.disabled = !ready; bar.next.disabled = !Q[at + 1];
+  if (!sliding) { bar.slide.value = ready && len ? Math.round(1000 * A.currentTime / len) : 0; bar.now.textContent = clock(ready ? A.currentTime : 0); }
+  bar.end.textContent = clock(len); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); const c = S.styles.find(x => x.name === t.style)?.color || "#d5dbe8"; bar.slide.style.setProperty("--c", c);
+  if (shownArt !== t.ep + c) { shownArt = t.ep + c; bar.art.style.background = c; bar.art.replaceChildren(coverOf({ ep: t.ep, cover: t.cover }) || letter(t.ep)); }
+}
+bar.slide.addEventListener("input", () => { sliding = true; bar.now.textContent = clock(bar.slide.value / 1000 * A.duration); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); });
+bar.slide.addEventListener("change", () => { if (ready) A.currentTime = bar.slide.value / 1000 * A.duration; sliding = false; light(); });
+for (const ev of ["play", "pause", "loadedmetadata", "seeked"]) A.addEventListener(ev, light);
+A.addEventListener("timeupdate", () => { light(); if (ready && Q[at + 1] && A.currentTime > A.duration / 2) fetchBeat(Q[at + 1]).catch(() => {}); });
+A.addEventListener("ended", () => { if (!ready) return; if (Q[at + 1]) skip(1); else { A.currentTime = 0; light(); } });
+addEventListener("keydown", e => { if (e.code === "Space" && at >= 0 && !e.target.closest("button, a, input")) { e.preventDefault(); toggle(); } });
 
 function create() {
   if (running()) return making();
@@ -160,9 +194,9 @@ function project(id) {
   const e = S.eps.find(x => letter(x.ep) === id); if (!e) return home();
   const pic = coverOf(e, "cover"), get = h("a", { class: "go tap", hidden: true }, "Download");
   if (e.tag) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { get.href = a.browser_download_url; get.target = "_blank"; get.rel = "noopener"; get.hidden = false; } }).catch(() => {});
-  return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map(t => h("li", {},
-    t.url ? h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, t.views == null ? "" : count(t.views)))
-    : t.file ? h("button", { type: "button", class: "song", "data-id": t.from + "/" + t.file, "aria-pressed": "false", onclick: () => play(t) }, h("span", { class: "fill", "aria-hidden": "true", css: { background: S.styles.find(x => x.name === t.style)?.color || "#d5dbe8" } }), h("b", {}, t.title), h("em", {}))
+  return [top_(e.ep, pill(e)), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map(t => h("li", {},
+    t.file ? [h("button", { type: "button", class: "song", "data-id": idOf(t), "aria-pressed": "false", onclick: () => tapBeat(e, t) }, h("b", {}, t.title)), t.url && h("a", { class: "seen", href: t.url, ...out_ }, count(t.views) || "YouTube")]
+    : t.url ? h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, count(t.views) || ""))
     : h("span", { class: "song" }, h("b", {}, t.title)))))), say(), get];
 }
 function gate() {
