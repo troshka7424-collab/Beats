@@ -11,8 +11,8 @@ const mem = {                                                   // light things 
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
-for (const k of ["shown", "shown3", "shown4", "shown5"]) mem.del(k);          // older copies on this device, some with amounts in them
-let S = mem.get("shown6", { eps: [], styles: [], songs: [], money: [], next: "" });    // what was shown last time, until the new answer is in
+for (const k of ["shown", "shown3", "shown4", "shown5", "shown6"]) mem.del(k);          // older copies on this device, some with amounts in them
+let S = mem.get("shown7", { eps: [], singles: [], styles: [], songs: [], money: [], next: "" });    // what was shown last time, until the new answer is in
 let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false;
 const covers = new Map();
 
@@ -37,6 +37,7 @@ async function ask(path, opt = {}) {
 }
 const raw = (path, ref) => ask(`/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`, { accept: "application/vnd.github.raw+json" });
 
+const isEp = n => /^Project [A-Z]$/.test(n), mark = n => isEp(n) ? letter(n) : n.trim()[0].toUpperCase();
 const letter = ep => ep.trim().split(" ").pop();
 async function load() {
   const file = (p, ref) => raw(p, ref).then(r => r.json());
@@ -48,6 +49,11 @@ async function load() {
   const from = letter(st.next_project).charCodeAt(0), age = e => (letter(e.ep).charCodeAt(0) - from + 25) % 26;      // the letters count back, so the next one up is the newest
   const eps = [...all.values()].sort((a, b) => age(a) - age(b)).map(e => { const y = out.get(e.ep); return { ep: e.ep, tag: e.release_tag || null, card: e.card || null, cover: !!e.cover_photo, url: y?.url || null, views: y ? y.views : null,
     tracks: e.tracks.map((t, i) => { const v = y?.songs.find(x => same(x.title) === same(t.title)); return { title: t.title, style: t.category, url: v?.url || null, views: v?.views ?? null, file: e.songs ? `${i + 1}.mp3` : null, from: e.songs || null }; }) }; });
+  // singles: the ones made here that are not out yet first, then everything on the channel, newest first
+  const seen = new Map((yt.releases || []).filter(r => r.songs === 1 && !isEp(r.title)).map(r => [same(r.title), r])), mine = (st.singles || []).slice().reverse();
+  const one = (title, made, y) => ({ ep: title, single: true, tag: made?.release_tag || null, card: null, cover: false, url: y?.url || null, views: y?.views ?? null, tracks: [{ title, style: made?.tracks[0].category || null, url: y?.url || null, views: y?.views ?? null, file: made?.songs ? "1.mp3" : null, from: made?.songs || null }] });
+  const made = new Map(mine.map(x => [same(x.title), x]));
+  const singles = [...mine.filter(x => !seen.has(same(x.title))).map(x => one(x.title, x, null)), ...[...seen].map(([k, r]) => one(r.title, made.get(k), r))];
   const songs = yt.eps.flatMap(e => e.songs).sort((a, b) => (b.views || 0) - (a.views || 0));
   const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, color: l.color || "#d5dbe8", group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
   const link = new Map((yt.releases || []).map(r => [same(r.title), r.url])), at = new Map(yt.eps.flatMap(e => e.songs.map(x => [same(x.title), x.url]))), money = sales.songs.map(r => ({ title: r.title, earned: r.earned, url: at.get(same(r.title)) || link.get(same(r.title)) || link.get(same(r.release)) || null })).sort((a, b) => b.earned - a.earned);
@@ -55,7 +61,7 @@ async function load() {
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, styles, songs, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown6", S);
+  S = { eps, singles, styles, songs, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown7", S);
   if (Date.now() / 1000 - yt.at > 43200 && Date.now() - (mem.get("counted") || 0) > 3600000) {        // numbers older than half a day: GitHub reads the channel again
     mem.set("counted", Date.now()); ask("/actions/workflows/youtube.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 75000)).catch(() => {});
   }
@@ -76,25 +82,25 @@ async function watch() {
     await look();
     if (was && !running() && run?.conclusion === "success") {
       await load(); mem.del("asked");
-      if (page().name === "create" && progress?.ep && !progress.test) return location.replace("#/project/" + letter(progress.ep)), again();
+      if (page().name === "create" && progress?.ep && !progress.test) return location.replace((progress.single ? "#/single/" : "#/project/") + encodeURIComponent(progress.single ? progress.ep : letter(progress.ep))), again();
     }
     wrong = "";
   } catch (e) { if (key) wrong = e.message; }
   draw(); again();
 }
 const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() ? 6000 : 60000); };
-async function make(styles) {
+async function make(styles, single = false) {
   if (busyTap || running()) return; busyTap = true; wrong = ""; draw();
   try {
     await look(); if (running()) return;                         // started on another device
-    await ask("/actions/workflows/make-ep.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { styles: styles.join("|"), test: "false" } }) });
-    mem.set("asked", { at: Date.now(), styles, after: run?.id || 0 }); picked = null;
+    await ask("/actions/workflows/make-ep.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { styles: styles.join("|"), single: String(single), test: "false" } }) });
+    mem.set("asked", { at: Date.now(), styles, single, after: run?.id || 0 }); picked = null;
   } catch (e) { wrong = e.status === 403 ? "This key can't start an EP. Make a new one with the link." : e.message; if (e.status === 403) { key = null; mem.del("key"); } }
   finally { busyTap = false; draw(); again(); }
 }
 
 // ---- screens
-const page = () => { const [, a, b] = location.hash.split("/"); return { name: a === "create" || a === "project" ? a : "home", id: b && decodeURIComponent(b) }; };
+const page = () => { const [, a, b] = location.hash.split("/"); return { name: ["create", "project", "single"].includes(a) ? a : "home", id: b && decodeURIComponent(b) }; };
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
 const top_ = (t, more) => h("header", { class: "top" }, h("div", {}, h("h1", {}, t), more), logo());
 const say = () => wrong && h("p", { class: "say bad", role: "alert" }, wrong);
@@ -110,14 +116,20 @@ function coverOf(e, cls) {
 const status = e => e.url ? "Live" : e.making ? "Making" : running() && progress?.ep === e.ep && !progress.test ? "Making" : "Ready";
 const pill = e => { const s = status(e); return h("span", { class: "pill " + s.toLowerCase() }, s === "Ready" ? "Not out yet" : s); };
 const n0 = n => n.toLocaleString("en"), count = n => n == null ? null : n0(n) + (n === 1 ? " view" : " views"), out_ = { target: "_blank", rel: "noopener" };
+const open_ = new Set();
+function chart(name, all, row) {
+  if (!all.length) return null; const few = !open_.has(name) && all.length > 12;
+  return h("section", { class: "group" }, h("h2", {}, name), h("ul", { class: "list" }, (few ? all.slice(0, 10) : all).map(x => h("li", {}, row(x))), few && h("li", {}, h("button", { type: "button", class: "song all", onclick: () => { open_.add(name); drawn = ""; draw(); } }, h("b", {}, "Show all")))));
+}
 function home() {
-  const soon = progress?.ep || S.next, [n, ...rest] = running() && !progress?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
+  const lone = progress ? progress.single : mem.get("asked")?.single, soon = progress?.ep || S.next, [n, ...rest] = running() && !lone && !progress?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
   const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: "#/project/" + letter(e.ep) }), css: { background: colour(letter(e.ep)), boxShadow: `0 10px 22px ${glow(letter(e.ep))}` } }, e.ep, e.views != null && h("small", {}, count(e.views)), pill(e), h("i", { "aria-hidden": "true" }, letter(e.ep)));
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation")), say(),
     h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : "#/project/" + letter(n.ep), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), n.views != null && h("small", {}, count(n.views)), pill(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, letter(n.ep))),
       h("div", { class: "tiles" }, rest.map(tile))),
     h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null,
-    S.songs.length ? h("section", { class: "group" }, h("h2", {}, "YouTube views"), h("ul", { class: "list" }, S.songs.map(t => h("li", {}, h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, t.views == null ? "" : n0(t.views))))))) : null)];
+    chart("Singles", S.singles, e => e.url && !e.tracks[0].file ? h("a", { class: "song", href: e.url, ...out_ }, h("b", {}, e.ep), h("em", {}, count(e.views) || "Live")) : h("a", { class: "song", href: "#/single/" + encodeURIComponent(e.ep) }, h("b", {}, e.ep), h("em", {}, e.url ? count(e.views) || "Live" : "Not out yet"))),
+    chart("EP songs", S.songs, t => h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, count(t.views) || ""))))];
 }
 
 // ---- the player: one bar that stays while you move around the app
@@ -164,7 +176,7 @@ function light() {
   bar.play.disabled = bar.slide.disabled = !ready; bar.next.disabled = !Q[at + 1];
   if (!sliding) { bar.slide.value = ready && len ? Math.round(1000 * A.currentTime / len) : 0; bar.now.textContent = clock(ready ? A.currentTime : 0); }
   bar.end.textContent = clock(len); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); const c = S.styles.find(x => x.name === t.style)?.color || "#d5dbe8"; bar.slide.style.setProperty("--c", c);
-  if (shownArt !== t.ep + c) { shownArt = t.ep + c; bar.art.style.background = c; bar.art.replaceChildren(coverOf({ ep: t.ep, cover: t.cover }) || letter(t.ep)); }
+  if (shownArt !== t.ep + c) { shownArt = t.ep + c; bar.art.style.background = c; bar.art.replaceChildren(coverOf({ ep: t.ep, cover: t.cover }) || mark(t.ep)); }
 }
 bar.slide.addEventListener("input", () => { sliding = true; bar.now.textContent = clock(bar.slide.value / 1000 * A.duration); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); });
 bar.slide.addEventListener("change", () => { if (ready) A.currentTime = bar.slide.value / 1000 * A.duration; sliding = false; light(); });
@@ -177,12 +189,14 @@ function create() {
   if (running()) return making();
   const mine = progress ? !progress.test : run && run.id > (mem.get("asked")?.after ?? Infinity);
   if (run && run.conclusion !== "success" && mine && mem.get("seen") !== run.id) return stopped();
-  picked ??= S.styles.filter(s => s.core).map(s => s.name);
+  const single = mem.get("kind") === "single", most = single ? 1 : MAX, best = S.styles.find(s => s.top) || S.styles[0];
+  picked ??= single ? (best ? [best.name] : []) : S.styles.filter(s => s.core).map(s => s.name);
+  const kind = (name, v) => h("button", { type: "button", "aria-pressed": String(single === v), "data-k": "k" + name, onclick: () => { mem.set("kind", v ? "single" : "ep"); picked = null; drawn = ""; draw("k" + name); } }, name);
   const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Afro", "Rap and trap", "Drill", ...S.styles.map(s => s.group)])];
-  const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
-  return [top_(S.next), h("div", { class: "bars", "aria-hidden": "true" }, Array.from({ length: MAX }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
+  const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (single) picked = [s.name]; else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
+  return [top_(single ? "Single" : S.next), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
     h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => { const on = picked.includes(s.name); return h("button", { type: "button", class: "pick tap", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s), css: on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {} }, s.top && h("small", {}, "Best seller"), s.short); }))); })),
-    say(), h("button", { type: "button", class: "go tap", "data-k": "go", disabled: busyTap || !S.styles.length, onclick: () => make(picked) }, "Make EP")];
+    say(), h("button", { type: "button", class: "go tap", "data-k": "go", disabled: busyTap || !S.styles.length || (single && !picked.length), onclick: () => make(picked, single) }, single ? "Make single" : "Make EP")];
 }
 function rows(beats) {
   return h("div", { class: "beats" }, beats.map(b => { const s = S.styles.find(x => x.name === b.style) || { short: b.style, color: "#d5dbe8" };
@@ -195,11 +209,11 @@ function making() {
 function stopped() {
   const beats = progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
   return [top_("It stopped"), beats.length ? rows(beats) : null, h("p", { class: "say bad" }, progress?.why || "Something went wrong on GitHub."), say(),
-    h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style)) }, "Try again"),
+    h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single)) }, "Try again"),
     h("a", { class: "link", href: "#/create", onclick: () => { mem.set("seen", run.id); draw(); } }, "Choose styles again")];
 }
-function project(id) {
-  const e = S.eps.find(x => letter(x.ep) === id); if (!e) return home();
+function project(e) {
+  if (!e) return home();
   const pic = coverOf(e, "cover"), get = h("a", { class: "go tap", hidden: true }, "Download");
   if (e.tag) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { get.href = a.browser_download_url; get.target = "_blank"; get.rel = "noopener"; get.hidden = false; } }).catch(() => {});
   return [top_(e.ep, pill(e)), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map(t => h("li", {},
@@ -222,8 +236,8 @@ function gate() {
 let drawn = "";
 function draw(focus) {
   if (!key) { if (!root.querySelector(".key") || wrong) root.replaceChildren(h("main", { class: "page gate" }, h("div", { class: "stack" }, gate()))); drawn = ""; return; }
-  const p = page(), body = p.name === "create" ? create() : p.name === "project" ? project(p.id) : home();
-  const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen")]);
+  const p = page(), body = p.name === "create" ? create() : p.name === "project" ? project(S.eps.find(x => letter(x.ep) === p.id)) : p.name === "single" ? project(S.singles.find(x => x.ep === p.id)) : home();
+  const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen"), mem.get("kind")]);
   if (now === drawn) return; const same = drawn && JSON.stringify(JSON.parse(drawn)[0]) === JSON.stringify(p); drawn = now;
   const tab = (t, to, on) => h("a", { href: to, "aria-current": on ? "page" : null }, t);
   const old = [...root.querySelectorAll(".beat .fill")].map(x => x.style.width);
