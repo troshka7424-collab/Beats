@@ -108,7 +108,11 @@ async function make(styles, single = false, name = "", titles = "") {
 // ---- screens
 const page = () => { const [, a, b] = location.hash.split("/"); return { name: ["create", "project", "single"].includes(a) ? a : "home", id: b && decodeURIComponent(b) }; };
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
-const top_ = (t, more) => h("header", { class: "top" }, h("div", {}, h("h1", {}, t), more), logo());
+const ARROW = "M15.7 4.3a1 1 0 0 1 0 1.4L9.4 12l6.3 6.3a1 1 0 1 1-1.4 1.4l-7-7a1 1 0 0 1 0-1.4l7-7a1 1 0 0 1 1.4 0z";
+// the arrow and the phone's own back button do the same: one step back to Home. "came" is true when Home is the page right behind this one
+let came = !!history.state?.came;
+const goBack = e => { e.preventDefault(); if (came) history.back(); else location.replace("#/"); };
+const top_ = (t, more) => h("header", { class: "top" }, h("a", { class: "back", href: "#/", "aria-label": "Back", onclick: goBack }, shape(ARROW)), h("div", {}, h("h1", {}, t), more), logo());
 const say = () => !key && wrong && h("p", { class: "say bad", role: "alert" }, wrong);     // only where the key goes in
 const left = () => S.suno && h("p", { class: "left" }, [[S.suno.credits, "credit"], [S.suno.downloads, "download"]].map(([n, w]) => h("span", {}, n0(n) + " " + w + (n === 1 ? "" : "s"))));      // what is left on Suno
 
@@ -126,7 +130,7 @@ function home() {
   const p = starting() ? null : progress, lone = p ? p.single : mem.get("asked")?.single, soon = p?.name || mem.get("asked")?.name || "", [n, ...rest] = soon && running() && !lone && !p?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
   const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: pageOf(e) }), }, e.ep, line(e));
   const waiting = e => h("a", { class: "tile tap", href: "#/single/" + encodeURIComponent(e.ep) }, e.ep, line(e));
-  return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation"), left()), say(),
+  return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation"), left()), say(), h("a", { class: "go tap create", href: "#/create" }, "Create"),
     h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : pageOf(n)}, h("div", {}, h("span", {}, n.ep), line(n)), coverOf(n)),
       h("div", { class: "tiles" }, S.singles.map(waiting), rest.map(tile))),
     h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null)];
@@ -280,17 +284,20 @@ function draw(focus) {
   const p = page(), body = p.name === "create" ? create() : p.name === "project" ? project(S.eps.find(x => x.ep === p.id)) : p.name === "single" ? project(S.singles.find(x => x.ep === p.id)) : home();
   const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen"), mem.get("kind")]);
   if (now === drawn) return; const same = drawn && JSON.stringify(JSON.parse(drawn)[0]) === JSON.stringify(p); drawn = now;
-  const tab = (t, to, on) => h("a", { href: to, "aria-current": on ? "page" : null }, t);
   const ae = document.activeElement, hold = same && typeof focus !== "string" && ae?.tagName === "INPUT" && root.contains(ae) ? [ae.dataset.k, ae.selectionStart, ae.selectionEnd] : null;
   const old = [...root.querySelectorAll(".beat .fill")].map(x => x.style.width);
-  root.replaceChildren(h("main", { class: "page" }, h("div", { class: "stack" }, body)), h("nav", { "aria-label": "Main" }, tab("Home", "#/", p.name !== "create"), tab("Create", "#/create", p.name === "create")));
+  root.replaceChildren(h("main", { class: "page" }, h("div", { class: "stack" }, body)));
   root.querySelectorAll(".beat .fill").forEach((x, i) => { if (old[i] != null && old[i] !== x.style.width) { const w = x.style.width; x.style.width = old[i]; x.offsetWidth; x.style.width = w; } });
   if (typeof focus === "string") root.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (hold) { const x = root.querySelector(`[data-k="${CSS.escape(hold[0] || "")}"]`); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(hold[1], hold[2]); } catch {} } }
   if (!same) scrollTo(0, 0);
   offer(); light();
 }
-addEventListener("hashchange", () => { wrong = ""; draw(); });
+addEventListener("hashchange", e => {
+  const inside = u => /^#\/(create|project|single)/.test(new URL(u).hash);
+  came = inside(e.newURL) && (inside(e.oldURL) ? came : true); history.replaceState({ came }, "");
+  wrong = ""; draw();
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) watch(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 draw();

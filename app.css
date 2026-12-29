@@ -14,9 +14,12 @@ h1, h2, p { margin: 0 }
 :focus-visible { outline: 3px solid var(--on); outline-offset: 2px }
 @media (prefers-reduced-motion: reduce) { .tap, .fill { transition: none !important } .tap:hover, .tap:active { transform: none } }
 
-.page { min-height: 100dvh; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(22px + env(safe-area-inset-top)) 20px calc(96px + env(safe-area-inset-bottom)) }
+.page { min-height: 100dvh; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(22px + env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom)) }
 .stack { flex: 1; display: flex; flex-direction: column; gap: 18px }
 .top { display: flex; justify-content: space-between; align-items: center }
+.top > div { flex: 1; min-width: 0 }
+.back { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: 0 4px 0 -12px }
+.back svg { width: 28px; height: 28px; fill: var(--on) }
 .top h1 { font-size: 31px; line-height: 37px; font-weight: 800; letter-spacing: -.6px }
 .top img { width: 92px; height: 54px }
 .big { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0 4px }
@@ -140,14 +143,10 @@ span.song { cursor: default }
 .line input::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 8px; background: #fff }
 body.playing .page { padding-bottom: calc(214px + env(safe-area-inset-bottom)) }
 
-nav { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; width: 250px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 5px; border-radius: 30px; background: #fff; box-shadow: 0 10px 28px rgba(22, 24, 29, .16) }
-nav a { display: flex; align-items: center; justify-content: center; height: 48px; border-radius: 24px; font-size: 16px; font-weight: 700; color: #5b6070 }
-nav a[aria-current] { background: var(--on); color: #fff }
 
 @media (min-width: 900px) {
-  .page { max-width: 1120px; padding: 116px 40px 56px }
+  .page { max-width: 1120px; padding: 48px 40px 56px }
   .page.gate { max-width: 460px }
-  nav { top: 26px; bottom: auto }
   #player { bottom: 24px; width: min(1040px, calc(100% - 80px)); grid-template-columns: minmax(0, 300px) auto minmax(0, 1fr); gap: 24px; padding: 12px 24px 12px 14px }
   .line { grid-column: auto; font-size: 14px; grid-template-columns: 42px 1fr 42px }
   .what b { font-size: 16px }
@@ -184,12 +183,10 @@ nav a[aria-current] { background: var(--on); color: #fff }
   .song em { font-size: 17px }
 }
 @media (max-width: 899px) { .home { display: flex; flex-direction: column; gap: 18px } .project { display: flex; flex-direction: column; gap: 22px } }
-/* phone: the menu is the first thing on the page, the player is fixed to the bottom edge; nothing floats over the songs */
+/* phone: the player is fixed to the bottom edge; nothing floats over the songs */
 @media (max-width: 899px) {
-  #app { min-height: 100dvh; display: flex; flex-direction: column }
-  nav { order: -1; position: static; transform: none; flex: none; margin: calc(14px + env(safe-area-inset-top)) auto 0; box-shadow: 0 4px 14px rgba(22, 24, 29, .1) }
-  nav ~ .page, .page:has(~ nav) { min-height: 0; flex: 1; width: 100%; padding-top: 18px; padding-bottom: calc(30px + env(safe-area-inset-bottom)) }
-  body.playing .page:has(~ nav) { padding-bottom: calc(112px + env(safe-area-inset-bottom)) }
+  .top h1 { font-size: 28px; line-height: 34px; overflow-wrap: anywhere }
+  body.playing .page { padding-bottom: calc(112px + env(safe-area-inset-bottom)) }
   #player { left: 0; right: 0; bottom: 0; transform: none; width: auto; padding: 14px 14px calc(12px + env(safe-area-inset-bottom)) 16px; border-radius: 22px 22px 0 0; overflow: hidden; box-shadow: 0 -6px 20px rgba(23, 43, 84, .2) }
   .what b { display: block; white-space: nowrap; text-overflow: ellipsis }
   .line { grid-area: auto; position: absolute; left: 0; right: 0; top: -8px; display: block; height: 20px }
