@@ -11,10 +11,10 @@ const mem = {                                                   // light things 
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
-for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7", "shown8"]) mem.del(k);          // older copies on this device, some with amounts in them
+for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7", "shown8", "shown9"]) mem.del(k);          // older copies on this device, some with amounts in them
 let typed = "";                                                  // the name in the box on Create
-let S = mem.get("shown9", { eps: [], singles: [], styles: [], money: [], next: "" });    // what was shown last time, until the new answer is in
-let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false;
+let S = mem.get("shown10", { eps: [], singles: [], styles: [], money: [], next: "" });    // what was shown last time, until the new answer is in
+let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false, fresh = false;
 const covers = new Map();
 
 function h(tag, attrs = {}, ...kids) {
@@ -29,13 +29,14 @@ function h(tag, attrs = {}, ...kids) {
 class Bad extends Error { constructor(status, text) { super(text); this.status = status; } }
 async function ask(path, opt = {}) {
   let r;
-  try {
+  for (let n = 0; !r; n++) try {                                 // a dropped connection is tried again quietly; starting a run is never sent twice
     r = await fetch(API + path, { cache: "no-store", ...opt, headers: { Accept: opt.accept || "application/vnd.github+json", Authorization: `Bearer ${key}`, ...(opt.body ? { "Content-Type": "application/json" } : {}) } });
-  } catch { throw new Bad(0, "No internet"); }
+  } catch { if (opt.method || n > 2) throw new Bad(0, "It didn't load"); await new Promise(f => setTimeout(f, 700 * 2 ** n)); }
   if (r.status === 401) { key = null; mem.del("key"); wrong = "That key doesn't work any more. Put in a new one."; draw(); }
   if (!r.ok) throw new Bad(r.status, `GitHub said no (${r.status})`);
   return r;
 }
+const passing = e => e.status === 0 || e.status >= 500;            // nothing the owner can do about it: no note, the app just tries again
 const raw = (path, ref) => ask(`/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`, { accept: "application/vnd.github.raw+json" });
 
 const mark = n => /^Project [A-Z]$/.test(n) ? n.slice(-1) : (n.match(/[a-z0-9]/i) || ["?"])[0].toUpperCase();       // the big letter on a tile
@@ -46,7 +47,7 @@ async function load() {
   const none = d => e => { if (e.status === 404) return d; throw e; };
   const [st, look, prompts, sales, yt] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] }))]);
   const all = new Map(), out = new Map(yt.eps.map(e => [e.ep, e])), same = t => t.toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  for (const e of yt.eps) all.set(e.ep, { ep: e.ep, tracks: [] });                                   // every EP on the channel
+  for (const e of yt.eps) if (!/^beat dump/i.test(e.ep)) all.set(e.ep, { ep: e.ep, tracks: [] });     // every EP on the channel; the Beat Dumps are not EPs
   for (const e of st.eps) if (Array.isArray(e.tracks)) all.set(e.ep, e);                             // and every EP made here
   const made = new Map(st.eps.map((e, i) => [e.ep, i]));            // not out yet first, the newest on top; then the channel, newest first
   const eps = [...all.values()].sort((a, b) => { const x = out.get(a.ep), y = out.get(b.ep); return (x ? 1 : 0) - (y ? 1 : 0) || (x ? (x.days ?? 0) - (y.days ?? 0) : made.get(b.ep) - made.get(a.ep)); }).map(e => { const y = out.get(e.ep); return { ep: e.ep, tag: e.release_tag || null, card: e.card || null, cover: !!e.cover_photo, url: y?.url || null, views: y ? y.views : null,
@@ -60,7 +61,7 @@ async function load() {
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown9", S);
+  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project }; mem.set("shown10", S); fresh = true;
   if (Date.now() / 1000 - yt.at > 43200 && Date.now() - (mem.get("counted") || 0) > 3600000) {        // numbers older than half a day: GitHub reads the channel again
     mem.set("counted", Date.now()); ask("/actions/workflows/youtube.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 75000)).catch(() => {});
   }
@@ -78,23 +79,23 @@ async function watch() {
   clearTimeout(timer); if (!key) return;
   const was = running();
   try {
-    await look();
+    await look(); if (!fresh) await load();
     if (was && !running() && run?.conclusion === "success") {
       await load(); mem.del("asked");
       if (page().name === "create" && progress?.ep && !progress.test) return location.replace((progress.single ? "#/single/" : "#/project/") + encodeURIComponent(progress.ep)), again();
     }
     wrong = "";
-  } catch (e) { if (key) wrong = e.message; }
+  } catch (e) { if (key && !passing(e)) wrong = e.message; }
   draw(); again();
 }
-const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() ? 6000 : 60000); };
+const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() || !fresh ? 6000 : 60000); };
 async function make(styles, single = false, name = "") {
   if (busyTap || running()) return; busyTap = true; wrong = ""; draw();
   try {
     await look(); if (running()) return;                         // started on another device
     await ask("/actions/workflows/make-ep.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { styles: styles.join("|"), single: String(single), name, test: "false" } }) });
     mem.set("asked", { at: Date.now(), styles, single, name, after: run?.id || 0 }); picked = null; typed = "";
-  } catch (e) { wrong = e.status === 403 ? "This key can't start an EP. Make a new one with the link." : e.message; if (e.status === 403) { key = null; mem.del("key"); } }
+  } catch (e) { wrong = e.status === 403 ? "This key can't start an EP. Make a new one with the link." : e.status ? e.message : "It didn't start. Tap it again."; if (e.status === 403) { key = null; mem.del("key"); } }
   finally { busyTap = false; draw(); again(); }
 }
 
@@ -200,7 +201,7 @@ function rows(beats) {
 }
 function making() {
   const beats = (starting() ? null : progress)?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
-  return [top_("Making it"), rows(beats), say(), h("p", { class: "say" }, "You can close the app. It keeps going.")];
+  return [top_("Making it"), rows(beats), say()];
 }
 function stopped() {
   const beats = progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
@@ -247,4 +248,4 @@ addEventListener("hashchange", () => { wrong = ""; draw(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) watch(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 draw();
-if (key) load().catch(e => { if (key) wrong = e.message; }).finally(watch);
+if (key) watch();
