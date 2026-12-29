@@ -13,7 +13,7 @@ const mem = {                                                   // light things 
 };
 for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7", "shown8", "shown9"]) mem.del(k);          // older copies on this device, some with amounts in them
 let typed = "";                                                  // the name in the box on Create
-let S = mem.get("shown10", { eps: [], singles: [], styles: [], money: [], next: "" });    // what was shown last time, until the new answer is in
+let S = mem.get("shown10", { eps: [], singles: [], styles: [], money: [] });    // what was shown last time, until the new answer is in
 let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false, fresh = false, readAt = 0;
 const covers = new Map();
 
@@ -61,7 +61,7 @@ async function load() {
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })),  next: st.next_project, suno: suno && { credits: suno.credits, downloads: suno.downloads } }; mem.set("shown10", S); fresh = true; readAt = Date.now();
+  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })), suno: suno && { credits: suno.credits, downloads: suno.downloads } }; mem.set("shown10", S); fresh = true; readAt = Date.now();
   if (!running() && Date.now() / 1000 - (suno?.at || 0) > 3600 && Date.now() - (mem.get("asked balance") || 0) > 600000) {      // the Suno balance is more than an hour old: GitHub reads it again
     mem.set("asked balance", Date.now()); ask("/actions/workflows/balance.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 45000)).catch(() => {});
   }
@@ -121,7 +121,7 @@ const status = e => e.url ? "Live" : e.making ? "Making" : "Not out yet";
 const line = e => h("small", {}, [status(e), count(e.views)].filter(Boolean).join(" · "));
 const n0 = n => n.toLocaleString("en"), count = n => n == null ? null : n0(n) + (n === 1 ? " view" : " views"), out_ = { target: "_blank", rel: "noopener" };
 function home() {
-  const p = starting() ? null : progress, lone = p ? p.single : mem.get("asked")?.single, soon = p?.ep || mem.get("asked")?.name || S.next, [n, ...rest] = running() && !lone && !p?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
+  const p = starting() ? null : progress, lone = p ? p.single : mem.get("asked")?.single, soon = p?.name || mem.get("asked")?.name || "", [n, ...rest] = soon && running() && !lone && !p?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
   const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: pageOf(e) }), css: { background: colour(e.ep), boxShadow: `0 10px 22px ${glow(e.ep)}` } }, e.ep, line(e), h("i", { "aria-hidden": "true" }, mark(e.ep)));
   const waiting = e => { const c = S.styles.find(x => x.name === e.tracks[0].style)?.color || "#d5dbe8"; return h("a", { class: "tile tap", href: "#/single/" + encodeURIComponent(e.ep), css: { background: c, boxShadow: `0 10px 22px ${c}` } }, e.ep, line(e)); };
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation"), left()), say(),
@@ -140,6 +140,15 @@ const press = (name, d, f, c = "") => h("button", { type: "button", class: "ctl 
 const bar = { art: h("div", { class: "art" }), title: h("b", {}), sub: h("small", {}), now: h("time", {}, "0:00"), end: h("time", {}, "0:00"), slide: h("input", { type: "range", min: "0", max: "1000", value: "0", "aria-label": "Place in the beat" }), play: press("Play", PLAY, () => toggle(), "main"), back: press("Previous beat", BACK, () => back()), next: press("Next beat", NEXT, () => skip(1)) };
 const deck = h("section", { id: "player", "aria-label": "Player", hidden: true }, h("div", { class: "what" }, bar.art, h("div", {}, bar.title, bar.sub)), h("div", { class: "keys" }, bar.back, bar.play, bar.next), h("div", { class: "line" }, bar.now, bar.slide, bar.end));
 document.body.append(deck);
+let idle = true;                                                  // nothing was played yet: the newest beat is ready in the player
+const playable = e => e.tracks.filter(x => x.file).map(x => ({ ...x, ep: e.ep, cover: e.cover }));
+function offer() {
+  if (idle) {
+    const p = page(), here = p.name === "project" ? S.eps.find(x => x.ep === p.id) : p.name === "single" ? S.singles.find(x => x.ep === p.id) : null, e = [here, ...S.eps, ...S.singles].find(x => x && x.tracks.some(t => t.file));
+    Q = e ? playable(e) : []; at = e ? 0 : -1;
+  }
+  deck.hidden = at < 0; document.body.classList.toggle("playing", at >= 0);
+}
 
 async function fetchBeat(t) {
   const id = idOf(t);
@@ -147,18 +156,18 @@ async function fetchBeat(t) {
   return sound.get(id);
 }
 async function start(list, i) {
-  Q = list; at = i; ready = false; const me = ++turn, t = Q[at]; deck.hidden = false; document.body.classList.add("playing");
+  Q = list; at = i; ready = idle = false; const me = ++turn, t = Q[at]; deck.hidden = false; document.body.classList.add("playing");
   A.src = silence; A.play().catch(() => {}); light();                    // a phone only allows sound that starts with the tap
   try {
     const u = await fetchBeat(t); if (me !== turn) return;
     A.src = u; ready = true; await A.play();
-  } catch (e) { if (me === turn && !["AbortError", "NotAllowedError"].includes(e.name)) { ready = false; bar.sub.textContent = e.message || "It didn't load"; return; } }
+  } catch (e) { if (me === turn && !["AbortError", "NotAllowedError"].includes(e.name)) { ready = false; idle = true; light(); return; } }
   if (me === turn) { media(t); light(); }
 }
-const toggle = () => { if (!ready) return; A.paused ? A.play().catch(() => {}) : A.pause(); };
+const toggle = () => { if (idle && Q[at]) return start(Q, at); if (!ready) return; A.paused ? A.play().catch(() => {}) : A.pause(); };
 const skip = d => { if (Q[at + d]) start(Q, at + d); };
 const back = () => { if (ready && (A.currentTime > 3 || !Q[at - 1])) { A.currentTime = 0; light(); } else skip(-1); };
-const tapBeat = (e, t) => { const l = e.tracks.filter(x => x.file).map(x => ({ ...x, ep: e.ep, cover: e.cover })), i = l.findIndex(x => idOf(x) === idOf(t)); Q[at] && idOf(Q[at]) === idOf(t) ? toggle() : start(l, i); };
+const tapBeat = (e, t) => { const l = playable(e), i = l.findIndex(x => idOf(x) === idOf(t)); Q[at] && idOf(Q[at]) === idOf(t) ? toggle() : start(l, i); };
 function media(t) {
   if (!("mediaSession" in navigator)) return; const m = navigator.mediaSession;
   m.metadata = new MediaMetadata({ title: t.title, artist: "CVK Instrumentals", album: t.ep, artwork: [{ src: new URL("icons/icon-512.png", location.href).href, sizes: "512x512", type: "image/png" }] });
@@ -167,11 +176,11 @@ function media(t) {
 }
 let shownArt = "";
 function light() {
-  const t = Q[at]; root.querySelectorAll(".song[data-id]").forEach(e => { const on = !!t && e.dataset.id === idOf(t); e.classList.toggle("on", on); e.setAttribute("aria-pressed", String(on && ready && !A.paused)); });
+  const t = Q[at]; root.querySelectorAll(".song[data-id]").forEach(e => { const on = !idle && !!t && e.dataset.id === idOf(t), plays = on && ready && !A.paused; e.classList.toggle("on", on); e.setAttribute("aria-pressed", String(plays)); e.querySelector("path").setAttribute("d", plays ? PAUSE : PLAY); });
   if (!t) return;
-  const go = ready && !A.paused, len = ready ? A.duration : NaN, name = go ? "Pause" : "Play"; bar.title.textContent = t.title; bar.sub.textContent = !ready ? "Loading" : t.ep === t.title ? "Single" : t.ep;
+  const go = ready && !A.paused, len = ready ? A.duration : NaN, name = go ? "Pause" : "Play"; bar.title.textContent = t.title; bar.sub.textContent = !ready && !idle ? "Loading" : t.ep === t.title ? "Single" : t.ep;
   if (bar.play.getAttribute("aria-label") !== name) { bar.play.setAttribute("aria-label", name); bar.play.querySelector("path").setAttribute("d", go ? PAUSE : PLAY); }
-  bar.play.disabled = bar.slide.disabled = !ready; bar.next.disabled = !Q[at + 1];
+  bar.play.disabled = !ready && !idle; bar.slide.disabled = !ready; bar.next.disabled = !Q[at + 1];
   if (!sliding) { bar.slide.value = ready && len ? Math.round(1000 * A.currentTime / len) : 0; bar.now.textContent = clock(ready ? A.currentTime : 0); }
   bar.end.textContent = clock(len); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); const c = S.styles.find(x => x.name === t.style)?.color || "#d5dbe8"; bar.slide.style.setProperty("--c", c);
   if (shownArt !== t.ep + c) { shownArt = t.ep + c; bar.art.style.background = c; bar.art.replaceChildren(coverOf({ ep: t.ep, cover: t.cover }) || mark(t.ep)); }
@@ -225,7 +234,7 @@ function project(e) {
   const pic = coverOf(e, "cover"), get = h("a", { class: "go tap", hidden: true }, "Download");
   if (e.tag) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { get.href = a.browser_download_url; get.target = "_blank"; get.rel = "noopener"; get.hidden = false; } }).catch(() => {});
   return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map(t => h("li", {},
-    t.file ? [h("button", { type: "button", class: "song", "data-id": idOf(t), "aria-pressed": "false", onclick: () => tapBeat(e, t) }, h("b", {}, t.title)), t.url && h("a", { class: "seen", href: t.url, ...out_ }, count(t.views) || "YouTube")]
+    t.file ? [h("button", { type: "button", class: "song", "data-id": idOf(t), "aria-pressed": "false", onclick: () => tapBeat(e, t) }, h("span", { class: "tri", "aria-hidden": "true" }, shape(PLAY)), h("b", {}, t.title)), t.url && h("a", { class: "seen", href: t.url, ...out_ }, count(t.views) || "YouTube")]
     : t.url ? h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, count(t.views) || ""))
     : h("span", { class: "song" }, h("b", {}, t.title)))))), say(), get];
 }
@@ -243,7 +252,7 @@ function gate() {
 
 let drawn = "";
 function draw(focus) {
-  if (!key) { if (!root.querySelector(".key") || wrong) root.replaceChildren(h("main", { class: "page gate" }, h("div", { class: "stack" }, gate()))); drawn = ""; return; }
+  if (!key) { if (!root.querySelector(".key") || wrong) root.replaceChildren(h("main", { class: "page gate" }, h("div", { class: "stack" }, gate()))); drawn = ""; deck.hidden = true; document.body.classList.remove("playing"); return; }
   const p = page(), body = p.name === "create" ? create() : p.name === "project" ? project(S.eps.find(x => x.ep === p.id)) : p.name === "single" ? project(S.singles.find(x => x.ep === p.id)) : home();
   const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen"), mem.get("kind")]);
   if (now === drawn) return; const same = drawn && JSON.stringify(JSON.parse(drawn)[0]) === JSON.stringify(p); drawn = now;
@@ -253,7 +262,7 @@ function draw(focus) {
   root.querySelectorAll(".beat .fill").forEach((x, i) => { if (old[i] != null && old[i] !== x.style.width) { const w = x.style.width; x.style.width = old[i]; x.offsetWidth; x.style.width = w; } });
   if (typeof focus === "string") root.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (!same) scrollTo(0, 0);
-  light();
+  offer(); light();
 }
 addEventListener("hashchange", () => { wrong = ""; draw(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) watch(); });
