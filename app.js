@@ -3,7 +3,6 @@
 "use strict";
 const OWNER = "troshka7424-collab", REPO = "Beats-App", API = `https://api.github.com/repos/${OWNER}/${REPO}`, MAX = 6;
 const NEW_KEY = `https://github.com/settings/personal-access-tokens/new?name=Beats&description=Beats+Automation&target_name=${OWNER}&expires_in=366&contents=read&actions=write`;
-const TILES = ["#9be5c0", "#a9c1ff", "#ff9db0", "#ffdf7e"], GLOW = ["rgba(90,190,140,.34)", "rgba(110,145,240,.36)", "rgba(240,110,135,.34)", "rgba(225,180,60,.36)"];
 const root = document.getElementById("app");
 
 const mem = {                                                   // light things only; never breaks the app if the browser says no
@@ -11,9 +10,12 @@ const mem = {                                                   // light things 
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
-for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7", "shown8", "shown9"]) mem.del(k);          // older copies on this device, some with amounts in them
+for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7", "shown8", "shown9", "shown10"]) mem.del(k);          // older copies on this device, some with amounts in them
+let own = {};                                                     // the song titles he typed over, by style and number
+const keyOf = t => [...new Set((t.toLowerCase().match(/[a-z]+/g) || []).filter(w => !["beat", "beats", "song", "the", "extra"].includes(w)))].sort().join(" ");      // the same words in another order are the same title
+const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let typed = "";                                                  // the name in the box on Create
-let S = mem.get("shown10", { eps: [], singles: [], styles: [], money: [] });    // what was shown last time, until the new answer is in
+let S = mem.get("shown11", { eps: [], singles: [], styles: [], money: [], have: [], names: [] });    // what was shown last time, until the new answer is in
 let key = mem.get("key"), picked = null, run = null, progress = null, timer = 0, wrong = "", busyTap = false, fresh = false, readAt = 0;
 const covers = new Map();
 
@@ -39,29 +41,30 @@ async function ask(path, opt = {}) {
 const passing = e => e.status === 0 || e.status >= 500;            // nothing the owner can do about it: no note, the app just tries again
 const raw = (path, ref) => ask(`/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`, { accept: "application/vnd.github.raw+json" });
 
-const mark = n => /^Project [A-Z]$/.test(n) ? n.slice(-1) : (n.match(/[a-z0-9]/i) || ["?"])[0].toUpperCase();       // the big letter on a tile
-const hue = n => /^Project [A-Z]$/.test(n) ? (n.charCodeAt(8) - 87 + 104) % 4 : [...n].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
 const pageOf = e => "#/project/" + encodeURIComponent(e.ep);
 async function load() {
   const file = (p, ref) => raw(p, ref).then(r => r.json());
   const none = d => e => { if (e.status === 404) return d; throw e; };
-  const [st, look, prompts, sales, yt, suno] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] })), file("suno.json", "app").catch(none(null))]);
+  const [st, look, prompts, sales, yt, suno, bank] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] })), file("suno.json", "app").catch(none(null)), file("titles.json", "main").catch(none({}))]);
   const all = new Map(), out = new Map(yt.eps.map(e => [e.ep, e])), same = t => t.toLowerCase().replace(/[^a-z]+/g, " ").trim();
   for (const e of yt.eps) if (!/^beat dump/i.test(e.ep)) all.set(e.ep, { ep: e.ep, tracks: [] });     // every EP on the channel; the Beat Dumps are not EPs
   for (const e of st.eps) if (Array.isArray(e.tracks)) all.set(e.ep, e);                             // and every EP made here
   const made = new Map(st.eps.map((e, i) => [e.ep, i]));            // not out yet first, the newest on top; then the channel, newest first
-  const eps = [...all.values()].sort((a, b) => { const x = out.get(a.ep), y = out.get(b.ep); return (x ? 1 : 0) - (y ? 1 : 0) || (x ? (x.days ?? 0) - (y.days ?? 0) : made.get(b.ep) - made.get(a.ep)); }).map(e => { const y = out.get(e.ep); return { ep: e.ep, tag: e.release_tag || null, card: e.card || null, cover: !!e.cover_photo, url: y?.url || null, views: y ? y.views : null,
+  const eps = [...all.values()].sort((a, b) => { const x = out.get(a.ep), y = out.get(b.ep); return (x ? 1 : 0) - (y ? 1 : 0) || (x ? (x.days ?? 0) - (y.days ?? 0) : made.get(b.ep) - made.get(a.ep)); }).map(e => { const y = out.get(e.ep); return { ep: e.ep, tag: e.release_tag || null, cover: !!e.cover_photo, url: y?.url || null, views: y ? y.views : null,
     tracks: e.tracks.map((t, i) => { const v = y?.songs.find(x => same(x.title) === same(t.title)); return { title: t.title, style: t.category, url: v?.url || null, views: v?.views ?? null, file: e.songs ? `${i + 1}.mp3` : null, from: e.songs || null }; }) }; });
   // singles made here that are not on the channel yet; once a single is out it leaves Home
   const seen = new Set((yt.releases || []).map(r => same(r.title)));
-  const singles = (st.singles || []).filter(x => !seen.has(same(x.title))).reverse().map(x => ({ ep: x.title, single: true, tag: x.release_tag, card: null, cover: false, url: null, views: null, tracks: [{ title: x.title, style: x.tracks[0].category, url: null, views: null, file: "1.mp3", from: x.songs }] }));
-  const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, color: l.color || "#d5dbe8", group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
+  const singles = (st.singles || []).filter(x => !seen.has(same(x.title))).reverse().map(x => ({ ep: x.title, single: true, tag: x.release_tag, cover: false, url: null, views: null, tracks: [{ title: x.title, style: x.tracks[0].category, url: null, views: null, file: "1.mp3", from: x.songs }] }));
+  const tracksMade = [...st.eps, ...(st.singles || [])].flatMap(e => Array.isArray(e.tracks) ? e.tracks : []);
+  const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", n: prompts.indexOf(p), made: tracksMade.filter(t => t.category === p.name).length, titles: bank[p.name] || [], at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
   const link = new Map((yt.releases || []).map(r => [same(r.title), r.url])), at = new Map(yt.eps.flatMap(e => e.songs.map(x => [same(x.title), x.url]))), money = sales.songs.map(r => ({ title: r.title, earned: r.earned, url: at.get(same(r.title)) || link.get(same(r.title)) || link.get(same(r.release)) || null })).sort((a, b) => b.earned - a.earned);
   // which style a release belongs to is read from the words in its title; the style that earned most is the best seller
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
   for (const r of money) { const hit = (same(r.title).match(/pain|rod ?wave/) && words.find(([w]) => w === "pain")) || words.find(([w]) => ` ${same(r.title)} `.includes(` ${w} `)); if (hit) earned.set(hit[1], (earned.get(hit[1]) || 0) + r.earned); }
   const top = [...earned].sort((a, b) => b[1] - a[1])[0]?.[0] || null; for (const x of styles) x.top = x.name === top;
-  S = { eps, singles, styles, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })), suno: suno && { credits: suno.credits, downloads: suno.downloads } }; mem.set("shown10", S); fresh = true; readAt = Date.now();
+  const have = [...new Set([...st.used_titles, ...tracksMade.map(t => t.title), ...sales.songs.map(x => x.title), ...yt.eps.flatMap(e => e.songs.map(x => x.title)), ...(yt.releases || []).map(r => r.title)].map(keyOf))];      // every title he already has
+  const names = [...st.eps, ...yt.eps].map(e => slug(e.ep));
+  S = { eps, singles, styles, have, names, money: money.slice(0, 10).map(({ title, url }) => ({ title, url })), suno: suno && { credits: suno.credits, downloads: suno.downloads } }; mem.set("shown11", S); fresh = true; readAt = Date.now();
   if (!running() && Date.now() / 1000 - (suno?.at || 0) > 3600 && Date.now() - (mem.get("asked balance") || 0) > 600000) {      // the Suno balance is more than an hour old: GitHub reads it again
     mem.set("asked balance", Date.now()); ask("/actions/workflows/balance.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) }).then(() => setTimeout(() => load().then(draw).catch(() => {}), 45000)).catch(() => {});
   }
@@ -92,12 +95,12 @@ async function watch() {
   draw(); again();
 }
 const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() ? (progress?.beats?.every(b => b.state === "Done") ? 3000 : 6000) : fresh ? 60000 : 6000); };
-async function make(styles, single = false, name = "") {
+async function make(styles, single = false, name = "", titles = "") {
   if (busyTap || running()) return; busyTap = true; wrong = ""; draw();
   try {
     await look(); if (running()) return;                         // started on another device
-    await ask("/actions/workflows/make-ep.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { styles: styles.join("|"), single: String(single), name, test: "false" } }) });
-    mem.set("asked", { at: Date.now(), styles, single, name, after: run?.id || 0 }); picked = null; typed = "";
+    await ask("/actions/workflows/make-ep.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { styles: styles.join("|"), single: String(single), name, titles, test: "false" } }) });
+    mem.set("asked", { at: Date.now(), styles, single, name, titles, after: run?.id || 0 }); picked = null; typed = ""; own = {};
   } catch (e) { wrong = e.status === 403 ? "This key can't start an EP. Make a new one with the link." : e.status ? e.message : "It didn't start. Tap it again."; if (e.status === 403) { key = null; mem.del("key"); } }
   finally { busyTap = false; draw(); again(); }
 }
@@ -107,8 +110,7 @@ const page = () => { const [, a, b] = location.hash.split("/"); return { name: [
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
 const top_ = (t, more) => h("header", { class: "top" }, h("div", {}, h("h1", {}, t), more), logo());
 const say = () => !key && wrong && h("p", { class: "say bad", role: "alert" }, wrong);     // only where the key goes in
-const left = () => S.suno && h("p", { class: "left" }, [[S.suno.credits, "credit"], [S.suno.downloads, "download"]].map(([n, w]) => n0(n) + " " + w + (n === 1 ? "" : "s")).join(" · "));      // what is left on Suno
-const colour = n => TILES[hue(n)], glow = n => GLOW[hue(n)];
+const left = () => S.suno && h("p", { class: "left" }, [[S.suno.credits, "credit"], [S.suno.downloads, "download"]].map(([n, w]) => h("span", {}, n0(n) + " " + w + (n === 1 ? "" : "s"))));      // what is left on Suno
 
 function coverOf(e, cls) {
   if (!e.cover) return null;
@@ -118,14 +120,14 @@ function coverOf(e, cls) {
 }
 // Live: it is on the YouTube channel. Not out yet: made, zip waiting. Making: it does not exist yet. An EP that is only being zipped again keeps its status.
 const status = e => e.url ? "Live" : e.making ? "Making" : "Not out yet";
-const line = e => h("small", {}, [status(e), count(e.views)].filter(Boolean).join(" · "));
+const line = e => [h("small", {}, status(e)), e.views != null && h("small", {}, count(e.views))];
 const n0 = n => n.toLocaleString("en"), count = n => n == null ? null : n0(n) + (n === 1 ? " view" : " views"), out_ = { target: "_blank", rel: "noopener" };
 function home() {
   const p = starting() ? null : progress, lone = p ? p.single : mem.get("asked")?.single, soon = p?.name || mem.get("asked")?.name || "", [n, ...rest] = soon && running() && !lone && !p?.test && !S.eps.some(e => e.ep === soon) ? [{ ep: soon, making: true, tracks: [] }, ...S.eps] : S.eps;
-  const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: pageOf(e) }), css: { background: colour(e.ep), boxShadow: `0 10px 22px ${glow(e.ep)}` } }, e.ep, line(e), h("i", { "aria-hidden": "true" }, mark(e.ep)));
-  const waiting = e => { const c = S.styles.find(x => x.name === e.tracks[0].style)?.color || "#d5dbe8"; return h("a", { class: "tile tap", href: "#/single/" + encodeURIComponent(e.ep), css: { background: c, boxShadow: `0 10px 22px ${c}` } }, e.ep, line(e)); };
+  const tile = e => h("a", { class: "tile tap", ...(e.url ? { href: e.url, ...out_ } : { href: pageOf(e) }), }, e.ep, line(e));
+  const waiting = e => h("a", { class: "tile tap", href: "#/single/" + encodeURIComponent(e.ep) }, e.ep, line(e));
   return [h("header", { class: "big" }, logo(), h("h1", {}, "Beats Automation"), left()), say(),
-    h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : pageOf(n), css: n.card ? { background: n.card, boxShadow: `0 16px 30px ${n.card}57` } : {} }, h("div", {}, h("span", {}, n.ep), line(n)), coverOf(n) || h("i", { "aria-hidden": "true" }, mark(n.ep))),
+    h("div", { class: "home" }, n && h("a", { class: "latest tap", href: n.making ? "#/create" : pageOf(n)}, h("div", {}, h("span", {}, n.ep), line(n)), coverOf(n)),
       h("div", { class: "tiles" }, S.singles.map(waiting), rest.map(tile))),
     h("div", { class: "charts" }, S.money.length ? h("section", { class: "group" }, h("h2", {}, "Best sellers"), h("ul", { class: "list" }, S.money.map((r, i) => h("li", {}, h(r.url ? "a" : "span", { class: "song", href: r.url, ...(r.url ? out_ : {}) }, h("i", {}, String(i + 1)), h("b", {}, r.title)))))) : null)];
 }
@@ -180,8 +182,8 @@ function light() {
   if (bar.play.getAttribute("aria-label") !== name) { bar.play.setAttribute("aria-label", name); bar.play.querySelector("path").setAttribute("d", go ? PAUSE : PLAY); }
   bar.play.disabled = !ready && !idle; bar.slide.disabled = !ready; bar.next.disabled = !Q[at + 1];
   if (!sliding) { bar.slide.value = ready && len ? Math.round(1000 * A.currentTime / len) : 0; bar.now.textContent = clock(ready ? A.currentTime : 0); }
-  bar.end.textContent = clock(len); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); const c = S.styles.find(x => x.name === t.style)?.color || "#d5dbe8"; bar.slide.style.setProperty("--c", c);
-  if (shownArt !== t.ep + c) { shownArt = t.ep + c; bar.art.style.background = c; bar.art.replaceChildren(coverOf({ ep: t.ep, cover: t.cover }) || mark(t.ep)); }
+  bar.end.textContent = clock(len); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%");
+  if (shownArt !== t.ep) { shownArt = t.ep; bar.art.replaceChildren(coverOf({ ep: t.ep, cover: t.cover }) || h("img", { src: "icons/icon-192.png", alt: "" })); }
 }
 bar.slide.addEventListener("input", () => { sliding = true; bar.now.textContent = clock(bar.slide.value / 1000 * A.duration); bar.slide.style.setProperty("--done", bar.slide.value / 10 + "%"); });
 bar.slide.addEventListener("change", () => { if (ready) A.currentTime = bar.slide.value / 1000 * A.duration; sliding = false; light(); });
@@ -190,31 +192,55 @@ A.addEventListener("timeupdate", () => { light(); if (ready && Q[at + 1] && A.cu
 A.addEventListener("ended", () => { if (!ready) return; if (Q[at + 1]) skip(1); else { A.currentTime = 0; light(); } });
 addEventListener("keydown", e => { if (e.code === "Space" && at >= 0 && !e.target.closest("button, a, input")) { e.preventDefault(); toggle(); } });
 
+// the six styles a new EP starts with: the three that are always there, then the ones made least, at most two drills
+function six() {
+  const by = [...S.styles].sort((a, b) => a.n - b.n), out = by.filter(s => s.core).map(s => s.name); let drills = 0;
+  for (const s of by.filter(s => !s.core).sort((a, b) => a.made - b.made || a.n - b.n)) { const d = /drill/i.test(s.name); if (out.length < MAX && !(d && drills > 1)) { out.push(s.name); drills += d; } }
+  return out;
+}
+// the title of every song that was picked: what he typed, else the next one on that style's list that he does not have yet
+function songs() {
+  const have = new Set(S.have), count = {}, seen = new Set(), list = picked.map(style => { const k = style + "#" + (count[style] = (count[style] || 0) + 1); return { style, k, title: own[k] }; }), typedIn = list.filter(x => x.title).map(x => x.title), mine = new Set(typedIn.map(keyOf)), first = t => t.split(/[ -]/)[0].toLowerCase(), leads = new Set(typedIn.map(first));      // no two songs of an EP start with the same word
+  for (const x of list) {
+    if (x.title == null) { const free = (S.styles.find(s => s.name === x.style)?.titles || []).filter(t => { const w = keyOf(t); return !have.has(w) && !mine.has(w) && !seen.has(w); }); x.title = free.find(t => !leads.has(first(t))) || free[0] || ""; leads.add(first(x.title)); }
+    const w = keyOf(x.title); x.used = !!w && (have.has(w) || seen.has(w)); x.ok = !!w && !x.used; seen.add(w);
+  }
+  return list;
+}
+const clean = v => v.replace(/[^\p{L}\p{N}_ '&.,!()-]/gu, "");
 function create() {
   if (running()) return making();
   const mine = progress ? !progress.test : run && run.id > (mem.get("asked")?.after ?? Infinity);
   if (run && run.conclusion !== "success" && mine && mem.get("seen") !== run.id) return stopped();
   const single = mem.get("kind") === "single", most = single ? 1 : MAX, best = S.styles.find(s => s.top) || S.styles[0];
-  picked ??= single ? (best ? [best.name] : []) : S.styles.filter(s => s.core).map(s => s.name);
+  picked ??= single ? (best ? [best.name] : []) : six();
   const kind = (name, v) => h("button", { type: "button", "aria-pressed": String(single === v), "data-k": "k" + name, onclick: () => { mem.set("kind", v ? "single" : "ep"); picked = null; drawn = ""; draw("k" + name); } }, name);
   const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Afro", "Rap and trap", "Drill", ...S.styles.map(s => s.group)])];
   const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (single) picked = [s.name]; else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
-  const box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: single ? "Single name" : "EP name", "aria-label": single ? "Single name" : "EP name", autocomplete: "off", "data-k": "name" }), go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, typed.trim()) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
-  const ready_ = () => { go.disabled = busyTap || !S.styles.length || !typed.trim() || (single && !picked.length); };
-  box.value = typed; box.addEventListener("input", () => { typed = box.value; ready_(); }); ready_();
-  return [top_("Create", left()), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), box, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { css: picked[i] ? { background: at(picked[i]).color } : {} }))),
+  const what = single ? "Single name" : "EP name", box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: what, "aria-label": what, autocomplete: "off", "data-k": "name" }), taken = h("em", {}), field = h("div", { class: "field" }, box, taken);
+  const go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, typed.trim(), single ? "" : songs().map(x => x.title.trim()).join("|")) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
+  const lines = single ? [] : songs().map((x, n) => { const inp = h("input", { type: "text", maxlength: "60", "aria-label": "Title of a " + (at(x.style)?.short || x.style) + " song", autocomplete: "off", "data-k": "t" + x.k }), em = h("em", {}), li = h("li", {}, h("i", {}, String(n + 1)), h("div", {}, h("small", {}, at(x.style)?.short || x.style), inp), em);
+    inp.value = x.title; inp.addEventListener("input", () => { const v = clean(inp.value); if (v !== inp.value) inp.value = v; own[x.k] = v; check(); }); inp.addEventListener("blur", () => { if (!inp.value.trim()) { delete own[x.k]; check(); } }); return { k: x.k, inp, em, li }; });
+  const check = () => {                                          // a title or a name that he already has goes red and can't be made
+    const now = single ? [] : songs(), t = typed.trim(), dup = !!t && (single ? S.have.includes(keyOf(t)) : S.names.includes(slug(t)));
+    for (const l of lines) { const x = now.find(y => y.k === l.k); if (document.activeElement !== l.inp && l.inp.value !== x.title) l.inp.value = x.title; l.li.classList.toggle("taken", x.used); l.em.textContent = x.used ? "Used" : ""; }
+    field.classList.toggle("taken", dup); taken.textContent = dup ? "Used" : "";
+    go.disabled = busyTap || !S.styles.length || !(single ? keyOf(t) : slug(t)) || dup || !picked.length || now.some(x => !x.ok);
+  };
+  box.value = typed; box.addEventListener("input", () => { const v = clean(box.value); if (v !== box.value) box.value = v; typed = v; check(); }); check();
+  return [top_("Create", left()), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), field, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { class: picked[i] ? "on" : null }))),
     h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => {
-      const n = picked.filter(x => x === s.name).length, on = n > 0, look = on ? { background: s.color, boxShadow: `0 8px 18px ${s.color}` } : {};
+      const n = picked.filter(x => x === s.name).length, on = n > 0;
       const best = s.top && h("small", {}, "Best seller"), name = h("button", { type: "button", class: "name_", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s) }, s.short);
-      if (single) return h("div", { class: "pick tap", css: look }, best, name);
+      if (single) return h("div", { class: "pick tap" + (on ? " on" : "") }, best, name);
       const step = (sign, word, off, go_) => h("button", { type: "button", "aria-label": `${word} ${s.short}`, disabled: off, "data-k": s.name + sign, onclick: go_ }, sign);          // more than one song of the same style
-      return h("div", { class: "pick many tap" + (on ? " on" : ""), css: look }, best, on && h("div", { class: "step" }, step("−", "One less", false, () => { const at_ = picked.lastIndexOf(s.name); picked = picked.filter((_, k) => k !== at_); draw(n > 1 ? s.name + "−" : s.name); }), h("b", {}, String(n)), step("+", "One more", picked.length >= MAX, () => { if (picked.length < MAX) { picked = [...picked, s.name]; draw(s.name + "+"); } })), name);
+      return h("div", { class: "pick many tap" + (on ? " on" : "") }, best, on && h("div", { class: "step" }, step("−", "One less", false, () => { const at_ = picked.lastIndexOf(s.name); picked = picked.filter((_, k) => k !== at_); draw(n > 1 ? s.name + "−" : s.name); }), h("b", {}, String(n)), step("+", "One more", picked.length >= MAX, () => { if (picked.length < MAX) { picked = [...picked, s.name]; draw(s.name + "+"); } })), name);
     }))); })),
-    say(), go];
+    lines.length ? h("section", { class: "group titles" }, h("h2", {}, "Songs"), h("ul", { class: "list" }, lines.map(l => l.li))) : null, say(), go];
 }
 function rows(beats) {
-  return h("div", { class: "beats" }, beats.map(b => { const s = S.styles.find(x => x.name === b.style) || { short: b.style, color: "#d5dbe8" };
-    return h("div", { class: "beat" }, h("div", { class: "fill", "aria-hidden": "true", css: { background: b.color || s.color, width: (b.part || 0) + "%" } }), h("div", {}, h("b", {}, s.short), h("small", {}, b.state))); }));
+  return h("div", { class: "beats" }, beats.map((b, n) => { const s = S.styles.find(x => x.name === b.style) || { short: b.style };
+    return h("div", { class: "beat" + (b.state === "Failed" ? " failed" : "") }, h("div", { class: "fill", "aria-hidden": "true", css: { width: (b.part || 0) + "%" } }), beats.length > 1 && h("i", {}, String(n + 1)), h("div", {}, h("b", {}, b.title || s.short), h("small", {}, b.state))); }));
 }
 function making() {
   const beats = (starting() ? null : progress)?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
@@ -222,16 +248,16 @@ function making() {
   return [top_(full ? "Almost done" : "Making it"), rows(beats), full && h("div", { class: "load", role: "status", "aria-label": "Loading" }, h("span", { class: "eq", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {}), h("i", {}), h("i", {}))), say()];
 }
 function stopped() {
-  const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed", part: 100, color: "#ff6b6b" });
+  const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed", part: 100 });
   return [top_("It stopped"), beats.length ? rows(beats) : null,
-    h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single), progress?.name || mem.get("asked")?.name || "") }, "Try again"),
+    h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single), progress?.name || mem.get("asked")?.name || "", (progress ? progress.beats.map(b => b.title || "").join("|") : mem.get("asked")?.titles) || "") }, "Try again"),
     h("a", { class: "link", href: "#/create", onclick: () => { mem.set("seen", run.id); draw(); } }, "Choose styles again")];
 }
 function project(e) {
   if (!e) return home();
   const pic = coverOf(e, "cover"), get = h("a", { class: "go tap", hidden: true }, "Download");
   if (e.tag) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { get.href = a.browser_download_url; get.target = "_blank"; get.rel = "noopener"; get.hidden = false; } }).catch(() => {});
-  return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map(t => h("li", {},
+  return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map((t, n) => h("li", {}, e.tracks.length > 1 && h("i", { class: "num" }, String(n + 1)),
     t.file ? [h("button", { type: "button", class: "song", "data-id": idOf(t), "aria-pressed": "false", onclick: () => tapBeat(e, t) }, h("span", { class: "tri", "aria-hidden": "true" }, shape(PLAY)), h("b", {}, t.title)), t.url && h("a", { class: "seen", href: t.url, ...out_ }, count(t.views) || "YouTube")]
     : t.url ? h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, count(t.views) || ""))
     : h("span", { class: "song" }, h("b", {}, t.title)))))), say(), get];
@@ -255,10 +281,12 @@ function draw(focus) {
   const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen"), mem.get("kind")]);
   if (now === drawn) return; const same = drawn && JSON.stringify(JSON.parse(drawn)[0]) === JSON.stringify(p); drawn = now;
   const tab = (t, to, on) => h("a", { href: to, "aria-current": on ? "page" : null }, t);
+  const ae = document.activeElement, hold = same && typeof focus !== "string" && ae?.tagName === "INPUT" && root.contains(ae) ? [ae.dataset.k, ae.selectionStart, ae.selectionEnd] : null;
   const old = [...root.querySelectorAll(".beat .fill")].map(x => x.style.width);
   root.replaceChildren(h("main", { class: "page" }, h("div", { class: "stack" }, body)), h("nav", { "aria-label": "Main" }, tab("Home", "#/", p.name !== "create"), tab("Create", "#/create", p.name === "create")));
   root.querySelectorAll(".beat .fill").forEach((x, i) => { if (old[i] != null && old[i] !== x.style.width) { const w = x.style.width; x.style.width = old[i]; x.offsetWidth; x.style.width = w; } });
   if (typeof focus === "string") root.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  if (hold) { const x = root.querySelector(`[data-k="${CSS.escape(hold[0] || "")}"]`); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(hold[1], hold[2]); } catch {} } }
   if (!same) scrollTo(0, 0);
   offer(); light();
 }
