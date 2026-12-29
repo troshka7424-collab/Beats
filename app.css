@@ -85,12 +85,18 @@ h1, h2, p { margin: 0 }
 .list li + li { border-top: 1px solid #eceff5 }
 .song { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 50px; padding: 8px 20px; border: 0; background: none; text-align: left; font-size: 16px; line-height: 20px; cursor: pointer }
 span.song { cursor: default }
-.num, .titles li > i, .beat > i { flex: none; width: 22px; font-style: normal; font-size: 16px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums }
-.num { margin-left: 14px }
-.num + .song { padding-left: 12px }
-.tri { position: relative; flex: none; width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; background: var(--on); color: #fff }
+.num, .beat > i { flex: none; width: 22px; font-style: normal; font-size: 16px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums }
+.side { display: flex; flex-direction: column; gap: 20px }
+.songs li { gap: 12px; min-height: 56px; padding: 6px 16px 6px 14px }
+.title_ { flex: 1; min-width: 0; margin: 0; padding: 8px 0; border: 0; background: none; resize: none; overflow: hidden; font: inherit; color: inherit; font-size: 16px; line-height: 20px; font-weight: 600 }
+.title_:focus { outline: 0 }
+.songs li:focus-within:has(textarea:focus) { box-shadow: inset 0 0 0 3px var(--on) }
+.songs li:first-child { border-radius: 26px 26px 0 0 } .songs li:last-child { border-radius: 0 0 26px 26px } .songs li:only-child { border-radius: 26px }
+.songs li.on textarea { font-weight: 800 }
+.pen { flex: none; display: grid; place-items: center; width: 24px; height: 40px; color: #9aa1b1; cursor: pointer }
+.pen svg { width: 18px; height: 18px; fill: currentColor }
+.tri { position: relative; flex: none; width: 40px; height: 40px; padding: 0; border: 0; cursor: pointer; border-radius: 20px; display: grid; place-items: center; background: var(--on); color: #fff }
 .tri svg { width: 18px; height: 18px; fill: currentColor }
-.tri + b { flex: 1 }
 .song i { flex: none; width: 24px; font-style: normal; font-weight: 800; color: #16181d }
 .song i + b { flex: 1 }
 .charts { display: flex; flex-direction: column; gap: 18px }
@@ -98,27 +104,17 @@ span.song { cursor: default }
 .song b { position: relative; font-weight: 600 }
 .song em { position: relative; flex: none; font-style: normal; font-size: 15px; color: #5b6070; font-variant-numeric: tabular-nums }
 .list li { display: flex; align-items: center }
-.list li:has(.song.on) { background: #e4e8f1 }
-.list li:has(.song.on) .song { background: none !important }
-.song.on b { font-weight: 800 }
-.song.on .tri { background: var(--on) }
+.list li.on { background: #e4e8f1 }
 .seen { flex: none; padding: 12px 20px 12px 8px; font-size: 15px; font-weight: 600; color: #5b6070 }
 @media (hover: hover) { a.song:hover, button.song:hover { background: #f6f7fb } }
 
 .key { height: 60px; width: 100%; padding: 0 22px; border: 0; border-radius: 30px; background: #fff; box-shadow: 0 2px 6px rgba(22, 24, 29, .07); font-size: 17px }
 .name { height: 56px; font-weight: 700; font-size: 18px }
 .field { position: relative }
-.field em, .titles em { flex: none; font-style: normal; font-size: 15px; font-weight: 700; color: #d92d20 }
+.field em, .songs em { flex: none; font-style: normal; font-size: 15px; font-weight: 700; color: #d92d20 }
 .field em { position: absolute; right: 22px; top: 18px; line-height: 20px }
-.field.taken input, .titles .taken input { color: #d92d20 }
+.field.taken input, .songs .taken textarea { color: #d92d20 }
 .field.taken input { padding-right: 80px }
-.titles li { gap: 12px; padding: 0 18px }
-.titles li > div { flex: 1; min-width: 0; padding: 9px 0 7px }
-.titles small { display: block; font-size: 12px; line-height: 14px; font-weight: 600; color: #5b6070 }
-.titles input { display: block; width: 100%; height: 26px; padding: 0; border: 0; background: none; font-size: 16px; font-weight: 600; text-overflow: ellipsis }
-.titles input:focus { outline: 0 }
-.titles li:focus-within { box-shadow: inset 0 0 0 3px var(--on) }
-.titles li:first-child:focus-within { border-radius: 26px 26px 0 0 } .titles li:last-child:focus-within { border-radius: 0 0 26px 26px }
 .name::placeholder { color: #7a8090; font-weight: 600 }
 .link { text-align: center; font-weight: 700; font-size: 16px; padding: 10px }
 
@@ -174,7 +170,6 @@ body.playing .page { padding-bottom: calc(214px + env(safe-area-inset-bottom)) }
   .charts .list { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, auto) }
   .charts .list li:nth-child(6) { border-top: 0 }
   .kind { width: 320px }
-  .titles .list { display: grid; grid-template-columns: 1fr 1fr } .titles li:nth-child(2) { border-top: 0 } .titles li:focus-within { border-radius: 0 !important }
   .pick small { font-size: 12px; line-height: 14px }
   .project { display: grid; grid-template-columns: 420px 1fr; gap: 44px; align-items: center }
   .project.plain { grid-template-columns: 1fr; max-width: 640px; width: 100%; margin: 0 auto }

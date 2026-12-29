@@ -11,7 +11,6 @@ const mem = {                                                   // light things 
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
 for (const k of ["shown", "shown3", "shown4", "shown5", "shown6", "shown7", "shown8", "shown9", "shown10"]) mem.del(k);          // older copies on this device, some with amounts in them
-let own = {};                                                     // the song titles he typed over, by style and number
 const keyOf = t => [...new Set((t.toLowerCase().match(/[a-z]+/g) || []).filter(w => !["beat", "beats", "song", "the", "extra"].includes(w)))].sort().join(" ");      // the same words in another order are the same title
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let typed = "";                                                  // the name in the box on Create
@@ -45,7 +44,7 @@ const pageOf = e => "#/project/" + encodeURIComponent(e.ep);
 async function load() {
   const file = (p, ref) => raw(p, ref).then(r => r.json());
   const none = d => e => { if (e.status === 404) return d; throw e; };
-  const [st, look, prompts, sales, yt, suno, bank] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] })), file("suno.json", "app").catch(none(null)), file("titles.json", "main").catch(none({}))]);
+  const [st, look, prompts, sales, yt, suno] = await Promise.all([file("state/eps.json", "main"), file("styles.json", "main"), file("prompts.json", "main"), file("state/sales.json", "main").catch(none({ songs: [] })), file("youtube.json", "app").catch(none({ at: 0, eps: [] })), file("suno.json", "app").catch(none(null))]);
   const all = new Map(), out = new Map(yt.eps.map(e => [e.ep, e])), same = t => t.toLowerCase().replace(/[^a-z]+/g, " ").trim();
   for (const e of yt.eps) if (!/^beat dump/i.test(e.ep)) all.set(e.ep, { ep: e.ep, tracks: [] });     // every EP on the channel; the Beat Dumps are not EPs
   for (const e of st.eps) if (Array.isArray(e.tracks)) all.set(e.ep, e);                             // and every EP made here
@@ -56,7 +55,7 @@ async function load() {
   const seen = new Set((yt.releases || []).map(r => same(r.title)));
   const singles = (st.singles || []).filter(x => !seen.has(same(x.title))).reverse().map(x => ({ ep: x.title, single: true, tag: x.release_tag, cover: false, url: null, views: null, tracks: [{ title: x.title, style: x.tracks[0].category, url: null, views: null, file: "1.mp3", from: x.songs }] }));
   const tracksMade = [...st.eps, ...(st.singles || [])].flatMap(e => Array.isArray(e.tracks) ? e.tracks : []);
-  const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", n: prompts.indexOf(p), made: tracksMade.filter(t => t.category === p.name).length, titles: bank[p.name] || [], at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
+  const styles = prompts.map(p => { const l = look.find(x => x.name === p.name) || {}; return { name: p.name, short: l.short || p.name, group: l.group || (/drill/i.test(p.name) ? "Drill" : /rap|trap/i.test(p.name) ? "Rap and trap" : /afro|amapiano|dancehall/i.test(p.name) ? "Afro" : "More"), core: p.role === "core", n: prompts.indexOf(p), made: tracksMade.filter(t => t.category === p.name).length, at: look.indexOf(l) < 0 ? 99 : look.indexOf(l) }; }).sort((a, b) => a.at - b.at);
   const link = new Map((yt.releases || []).map(r => [same(r.title), r.url])), at = new Map(yt.eps.flatMap(e => e.songs.map(x => [same(x.title), x.url]))), money = sales.songs.map(r => ({ title: r.title, earned: r.earned, url: at.get(same(r.title)) || link.get(same(r.title)) || link.get(same(r.release)) || null })).sort((a, b) => b.earned - a.earned);
   // which style a release belongs to is read from the words in its title; the style that earned most is the best seller
   const earned = new Map(), words = look.flatMap(l => (l.words || []).map(w => [w, l.name])).sort((a, b) => b[0].length - a[0].length);
@@ -85,7 +84,7 @@ async function watch() {
   clearTimeout(timer); if (!key) return;
   const was = running();
   try {
-    await look(); if (!fresh || Date.now() - readAt > 50000) await load();
+    await look(); if (!fresh || renaming() || Date.now() - readAt > 50000) await load(); if (renaming()) await renamed();
     if (was && !running() && run?.conclusion === "success") {
       await load(); mem.del("asked");
       if (page().name === "create" && progress?.ep && !progress.test) return location.replace((progress.single ? "#/single/" : "#/project/") + encodeURIComponent(progress.ep)), again();
@@ -94,13 +93,23 @@ async function watch() {
   } catch (e) { if (key && !passing(e)) wrong = e.message; }
   draw(); again();
 }
-const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), running() ? (progress?.beats?.every(b => b.state === "Done") ? 3000 : 6000) : fresh ? 60000 : 6000); };
+// saved titles: done when the new zip is there; after a failure the typed titles come back, ready to save again
+async function renamed() {
+  const r = renaming(), e = S.eps.find(x => x.ep === r.ep), one = S.singles.find(x => x.ep === r.titles[0] && x.tag !== r.tag);
+  if ((e && e.tag !== r.tag) || one) {
+    mem.del("renaming"); for (const q of Q) { const t = [...S.eps, ...S.singles].flatMap(x => x.tracks).find(x => x.file && idOf(x) === idOf(q)); if (t) { q.title = t.title; if (one && q.ep === r.ep) q.ep = one.ep; } }
+    const p = page(); if (one && p.name === "single" && p.id === r.ep && r.ep !== one.ep) location.replace("#/single/" + encodeURIComponent(one.ep)); return;
+  }
+  const x = (await (await ask("/actions/workflows/rename.yml/runs?per_page=1")).json()).workflow_runs?.[0], stop = x && Date.parse(x.created_at) > r.at - 20000 && x.status === "completed" && x.conclusion !== "success";
+  if (stop || Date.now() - r.at > 420000) { mem.del("renaming"); draft = { ep: r.ep, titles: r.titles, failed: true }; }
+}
+const again = () => { clearTimeout(timer); timer = setTimeout(() => document.hidden ? again() : watch(), renaming() ? 4000 : running() ? (progress?.beats?.every(b => b.state === "Done") ? 3000 : 6000) : fresh ? 60000 : 6000); };
 async function make(styles, single = false, name = "", titles = "") {
   if (busyTap || running()) return; busyTap = true; wrong = ""; draw();
   try {
     await look(); if (running()) return;                         // started on another device
     await ask("/actions/workflows/make-ep.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { styles: styles.join("|"), single: String(single), name, titles, test: "false" } }) });
-    mem.set("asked", { at: Date.now(), styles, single, name, titles, after: run?.id || 0 }); picked = null; typed = ""; own = {};
+    mem.set("asked", { at: Date.now(), styles, single, name, titles, after: run?.id || 0 }); picked = null; typed = "";
   } catch (e) { wrong = e.status === 403 ? "This key can't start an EP. Make a new one with the link." : e.status ? e.message : "It didn't start. Tap it again."; if (e.status === 403) { key = null; mem.del("key"); } }
   finally { busyTap = false; draw(); again(); }
 }
@@ -108,6 +117,7 @@ async function make(styles, single = false, name = "", titles = "") {
 // ---- screens
 const page = () => { const [, a, b] = location.hash.split("/"); return { name: ["create", "project", "single"].includes(a) ? a : "home", id: b && decodeURIComponent(b) }; };
 const logo = () => h("img", { src: "logo.svg", alt: "CVK Instrumentals", width: 387, height: 226 });
+const PEN = "M4 16.6V20h3.4L17.9 9.5l-3.4-3.4L4 16.6zM20.6 6.8a1 1 0 0 0 0-1.4l-2-2a1 1 0 0 0-1.4 0L15.6 5l3.4 3.4 1.6-1.6z";
 const ARROW = "M15.7 4.3a1 1 0 0 1 0 1.4L9.4 12l6.3 6.3a1 1 0 1 1-1.4 1.4l-7-7a1 1 0 0 1 0-1.4l7-7a1 1 0 0 1 1.4 0z";
 // the arrow and the phone's own back button do the same: one step back to Home. "came" is true when Home is the page right behind this one
 let came = !!history.state?.came, going = false;
@@ -180,7 +190,7 @@ function media(t) {
 }
 let shownArt = "";
 function light() {
-  const t = Q[at]; root.querySelectorAll(".song[data-id]").forEach(e => { const on = !idle && !!t && e.dataset.id === idOf(t), plays = on && ready && !A.paused; e.classList.toggle("on", on); e.setAttribute("aria-pressed", String(plays)); e.querySelector("path").setAttribute("d", plays ? PAUSE : PLAY); });
+  const t = Q[at]; root.querySelectorAll("[data-id]").forEach(e => { const on = !idle && !!t && e.dataset.id === idOf(t), plays = on && ready && !A.paused; e.closest("li").classList.toggle("on", on); e.setAttribute("aria-pressed", String(plays)); e.querySelector("path").setAttribute("d", plays ? PAUSE : PLAY); });
   if (!t) return;
   const go = ready && !A.paused, len = ready ? A.duration : NaN, name = go ? "Pause" : "Play"; bar.title.textContent = t.title; bar.sub.textContent = !ready && !idle ? "Loading" : t.ep === t.title ? "Single" : t.ep;
   if (bar.play.getAttribute("aria-label") !== name) { bar.play.setAttribute("aria-label", name); bar.play.querySelector("path").setAttribute("d", go ? PAUSE : PLAY); }
@@ -194,22 +204,13 @@ bar.slide.addEventListener("change", () => { if (ready) A.currentTime = bar.slid
 for (const ev of ["play", "pause", "loadedmetadata", "seeked"]) A.addEventListener(ev, light);
 A.addEventListener("timeupdate", () => { light(); if (ready && Q[at + 1] && A.currentTime > A.duration / 2) fetchBeat(Q[at + 1]).catch(() => {}); });
 A.addEventListener("ended", () => { if (!ready) return; if (Q[at + 1]) skip(1); else { A.currentTime = 0; light(); } });
-addEventListener("keydown", e => { if (e.code === "Space" && at >= 0 && !e.target.closest("button, a, input")) { e.preventDefault(); toggle(); } });
+addEventListener("keydown", e => { if (e.code === "Space" && at >= 0 && !e.target.closest("button, a, input, textarea")) { e.preventDefault(); toggle(); } });
 
 // the six styles a new EP starts with: the three that are always there, then the ones made least, at most two drills
 function six() {
   const by = [...S.styles].sort((a, b) => a.n - b.n), out = by.filter(s => s.core).map(s => s.name); let drills = 0;
   for (const s of by.filter(s => !s.core).sort((a, b) => a.made - b.made || a.n - b.n)) { const d = /drill/i.test(s.name); if (out.length < MAX && !(d && drills > 1)) { out.push(s.name); drills += d; } }
   return out;
-}
-// the title of every song that was picked: what he typed, else the next one on that style's list that he does not have yet
-function songs() {
-  const have = new Set(S.have), count = {}, seen = new Set(), list = picked.map(style => { const k = style + "#" + (count[style] = (count[style] || 0) + 1); return { style, k, title: own[k] }; }), typedIn = list.filter(x => x.title).map(x => x.title), mine = new Set(typedIn.map(keyOf)), first = t => t.split(/[ -]/)[0].toLowerCase(), leads = new Set(typedIn.map(first));      // no two songs of an EP start with the same word
-  for (const x of list) {
-    if (x.title == null) { const free = (S.styles.find(s => s.name === x.style)?.titles || []).filter(t => { const w = keyOf(t); return !have.has(w) && !mine.has(w) && !seen.has(w); }); x.title = free.find(t => !leads.has(first(t))) || free[0] || ""; leads.add(first(x.title)); }
-    const w = keyOf(x.title); x.used = !!w && (have.has(w) || seen.has(w)); x.ok = !!w && !x.used; seen.add(w);
-  }
-  return list;
 }
 const clean = v => v.replace(/[^\p{L}\p{N}_ '&.,!()-]/gu, "");
 function create() {
@@ -221,18 +222,15 @@ function create() {
   const kind = (name, v) => h("button", { type: "button", "aria-pressed": String(single === v), "data-k": "k" + name, onclick: () => { mem.set("kind", v ? "single" : "ep"); picked = null; drawn = ""; draw("k" + name); } }, name);
   const at = n => S.styles.find(s => s.name === n), names = [...new Set(["Afro", "Rap and trap", "Drill", ...S.styles.map(s => s.group)])];
   const tap = s => { if (picked.includes(s.name)) picked = picked.filter(x => x !== s.name); else if (single) picked = [s.name]; else if (picked.length < MAX) picked = [...picked, s.name]; else return; draw(s.name); };
-  const what = single ? "Single name" : "EP name", box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: what, "aria-label": what, autocomplete: "off", "data-k": "name" }), taken = h("em", {}), field = h("div", { class: "field" }, box, taken);
-  const go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, typed.trim(), single ? "" : songs().map(x => x.title.trim()).join("|")) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
-  const lines = single ? [] : songs().map((x, n) => { const inp = h("input", { type: "text", maxlength: "60", "aria-label": "Title of a " + (at(x.style)?.short || x.style) + " song", autocomplete: "off", "data-k": "t" + x.k }), em = h("em", {}), li = h("li", {}, h("i", {}, String(n + 1)), h("div", {}, h("small", {}, at(x.style)?.short || x.style), inp), em);
-    inp.value = x.title; inp.addEventListener("input", () => { const v = clean(inp.value); if (v !== inp.value) inp.value = v; own[x.k] = v; check(); }); inp.addEventListener("blur", () => { if (!inp.value.trim()) { delete own[x.k]; check(); } }); return { k: x.k, inp, em, li }; });
-  const check = () => {                                          // a title or a name that he already has goes red and can't be made
-    const now = single ? [] : songs(), t = typed.trim(), dup = !!t && (single ? S.have.includes(keyOf(t)) : S.names.includes(slug(t)));
-    for (const l of lines) { const x = now.find(y => y.k === l.k); if (document.activeElement !== l.inp && l.inp.value !== x.title) l.inp.value = x.title; l.li.classList.toggle("taken", x.used); l.em.textContent = x.used ? "Used" : ""; }
+  const what = "EP name", box = h("input", { class: "key name", type: "text", maxlength: "40", placeholder: what, "aria-label": what, autocomplete: "off", "data-k": "name" }), taken = h("em", {}), field = h("div", { class: "field" }, box, taken);
+  const go = h("button", { type: "button", class: "go tap", "data-k": "go", onclick: () => make(picked, single, single ? "" : typed.trim()) }, wrong ? "Try again" : single ? "Make single" : "Make EP");
+  const check = () => {                                          // a name that he already has goes red and can't be made
+    const t = typed.trim(), dup = !single && !!t && S.names.includes(slug(t));
     field.classList.toggle("taken", dup); taken.textContent = dup ? "Used" : "";
-    go.disabled = busyTap || !S.styles.length || !(single ? keyOf(t) : slug(t)) || dup || !picked.length || now.some(x => !x.ok);
+    go.disabled = busyTap || !S.styles.length || (!single && !slug(t)) || dup || !picked.length;
   };
   box.value = typed; box.addEventListener("input", () => { const v = clean(box.value); if (v !== box.value) box.value = v; typed = v; check(); }); check();
-  return [top_("Create", left()), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), field, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { class: picked[i] ? "on" : null }))),
+  return [top_("Create", left()), h("div", { class: "kind", role: "group", "aria-label": "What to make" }, kind("EP", false), kind("Single", true)), single ? null : field, h("div", { class: "bars" + (single ? " one" : ""), "aria-hidden": "true" }, Array.from({ length: most }, (_, i) => h("span", { class: picked[i] ? "on" : null }))),
     h("div", { class: "groups" }, names.map(g => { const of = S.styles.filter(s => s.group === g); return of.length && h("section", { class: "group" }, h("h2", {}, g), h("div", { class: "picks" }, of.map(s => {
       const n = picked.filter(x => x === s.name).length, on = n > 0;
       const best = s.top && h("small", {}, "Best seller"), name = h("button", { type: "button", class: "name_", "aria-pressed": String(on), "data-k": s.name, onclick: () => tap(s) }, s.short);
@@ -240,16 +238,16 @@ function create() {
       const step = (sign, word, off, go_) => h("button", { type: "button", "aria-label": `${word} ${s.short}`, disabled: off, "data-k": s.name + sign, onclick: go_ }, sign);          // more than one song of the same style
       return h("div", { class: "pick many tap" + (on ? " on" : "") }, best, on && h("div", { class: "step" }, step("−", "One less", false, () => { const at_ = picked.lastIndexOf(s.name); picked = picked.filter((_, k) => k !== at_); draw(n > 1 ? s.name + "−" : s.name); }), h("b", {}, String(n)), step("+", "One more", picked.length >= MAX, () => { if (picked.length < MAX) { picked = [...picked, s.name]; draw(s.name + "+"); } })), name);
     }))); })),
-    lines.length ? h("section", { class: "group titles" }, h("h2", {}, "Songs"), h("ul", { class: "list" }, lines.map(l => l.li))) : null, say(), go];
+    say(), go];
 }
 function rows(beats) {
   return h("div", { class: "beats" }, beats.map((b, n) => { const s = S.styles.find(x => x.name === b.style) || { short: b.style };
-    return h("div", { class: "beat" + (b.state === "Failed" ? " failed" : "") }, h("div", { class: "fill", "aria-hidden": "true", css: { width: (b.part || 0) + "%" } }), beats.length > 1 && h("i", {}, String(n + 1)), h("div", {}, h("b", {}, b.title || s.short), h("small", {}, b.state))); }));
+    return h("div", { class: "beat" + (b.state === "Failed" ? " failed" : "") }, h("div", { class: "fill", "aria-hidden": "true", css: { width: (b.part || 0) + "%" } }), beats.length > 1 && h("i", {}, String(n + 1)), h("div", {}, h("b", {}, s.short), h("small", {}, b.state))); }));
 }
 function making() {
   const beats = (starting() ? null : progress)?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, state: "Waiting", part: 0 }));
   const full = beats.length > 0 && beats.every(b => b.state === "Done");      // the songs are done; the cover and the zip still have to be made
-  return [top_(full ? "Almost done" : "Making it"), rows(beats), full && h("div", { class: "load", role: "status", "aria-label": "Loading" }, h("span", { class: "eq", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {}), h("i", {}), h("i", {}))), say()];
+  return [top_(full ? "Almost done" : "Making it"), rows(beats), full && loader(), say()];
 }
 function stopped() {
   const beats = (progress?.beats || (mem.get("asked")?.styles || []).map(s => ({ style: s, part: 0 }))).map(b => b.state === "Done" ? b : { ...b, state: "Failed", part: 100 });
@@ -257,14 +255,40 @@ function stopped() {
     h("button", { type: "button", class: "go tap", disabled: busyTap, onclick: () => make(beats.map(b => b.style), !!(progress ? progress.single : mem.get("asked")?.single), progress?.name || mem.get("asked")?.name || "", (progress ? progress.beats.map(b => b.title || "").join("|") : mem.get("asked")?.titles) || "") }, "Try again"),
     h("a", { class: "link", href: "#/create", onclick: () => { mem.set("seen", run.id); draw(); } }, "Choose styles again")];
 }
+// the songs are named after they are heard: play one, type over its title, save. GitHub then puts the names on the files in the zip
+const zips = new Map(); let draft = null;                         // the titles he typed and did not save yet
+const renaming = e => { const r = mem.get("renaming"); return r && (!e || r.ep === e.ep) ? r : null; };
+const fit = el => { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; };
+async function save(e, titles) {
+  if (busyTap) return; busyTap = true;
+  try { await ask("/actions/workflows/rename.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { ep: e.ep, titles: titles.join("|") } }) }); mem.set("renaming", { ep: e.ep, titles, tag: e.tag, at: Date.now() }); draft = null; }
+  catch { draft = { ep: e.ep, titles, failed: true }; }
+  finally { busyTap = false; drawn = ""; draw(); again(); }
+}
+const loader = () => h("div", { class: "load", role: "status", "aria-label": "Loading" }, h("span", { class: "eq", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {}), h("i", {}), h("i", {})));
 function project(e) {
   if (!e) return home();
-  const pic = coverOf(e, "cover"), get = h("a", { class: "go tap", hidden: true }, "Download");
-  if (e.tag) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { get.href = a.browser_download_url; get.target = "_blank"; get.rel = "noopener"; get.hidden = false; } }).catch(() => {});
-  return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic, h("ul", { class: "list" }, e.tracks.map((t, n) => h("li", {}, e.tracks.length > 1 && h("i", { class: "num" }, String(n + 1)),
-    t.file ? [h("button", { type: "button", class: "song", "data-id": idOf(t), "aria-pressed": "false", onclick: () => tapBeat(e, t) }, h("span", { class: "tri", "aria-hidden": "true" }, shape(PLAY)), h("b", {}, t.title)), t.url && h("a", { class: "seen", href: t.url, ...out_ }, count(t.views) || "YouTube")]
-    : t.url ? h("a", { class: "song", href: t.url, ...out_ }, h("b", {}, t.title), h("em", {}, count(t.views) || ""))
-    : h("span", { class: "song" }, h("b", {}, t.title)))))), say(), get];
+  const pic = coverOf(e, "cover"), busy = renaming(e), was = e.tracks.map(t => t.title), can = !!e.tag && !e.url && !busy;
+  const names = busy ? busy.titles : draft?.ep === e.ep ? draft.titles : [...was], mine = new Set(was.map(keyOf)), have = new Set(S.have.filter(k => !mine.has(k)));
+  const get = h("a", { class: "go tap", target: "_blank", rel: "noopener", hidden: true }, "Download"), keep = h("button", { type: "button", class: "go tap", hidden: true, onclick: () => save(e, names.map(t => t.trim().replace(/\s+/g, " "))) }, draft?.ep === e.ep && draft.failed ? "Try again" : was.length > 1 ? "Save names" : "Save name");
+  const zip = () => { const u = zips.get(e.tag); if (u) get.href = u; get.hidden = !u || !!busy || !keep.hidden; };
+  if (e.tag && !zips.has(e.tag)) ask(`/releases/tags/${encodeURIComponent(e.tag)}`).then(r => r.json()).then(r => { const a = r.assets?.[0]; if (a && a.browser_download_url.startsWith(`https://github.com/${OWNER}/`)) { zips.set(e.tag, a.browser_download_url); zip(); } }).catch(() => {});
+  const lines = e.tracks.map((t, n) => {
+    const box = h("textarea", { class: "title_", rows: "1", maxlength: "60", readonly: !can, "aria-label": `Title of song ${n + 1}`, autocomplete: "off", enterkeyhint: "done", "data-k": "t" + n }), em = h("em", {}); box.value = names[n];
+    box.addEventListener("input", () => { const v = clean(box.value); if (v !== box.value) box.value = v; names[n] = v; draft = { ep: e.ep, titles: names }; fit(box); check(); });
+    box.addEventListener("keydown", k => { if (k.key === "Enter") { k.preventDefault(); box.blur(); } });
+    box.addEventListener("blur", () => { if (!box.value.trim()) { box.value = names[n] = was[n]; fit(box); check(); } });
+    const li = h("li", {}, was.length > 1 && h("i", { class: "num" }, String(n + 1)), t.file && h("button", { type: "button", class: "tri", "data-id": idOf(t), "aria-label": `Play ${t.title}`, "aria-pressed": "false", onclick: () => tapBeat(e, t) }, shape(PLAY)), box, em, can && h("span", { class: "pen", "aria-hidden": "true", onclick: () => box.focus() }, shape(PEN)));
+    return { li, em, box };
+  });
+  const check = () => {                                          // a title that he already has goes red and can't be saved
+    const keys = names.map(keyOf), bad = keys.map((k, n) => !!k && (have.has(k) || keys.indexOf(k) !== n)), changed = names.some((t, n) => t.trim() !== was[n]);
+    lines.forEach((l, n) => { l.li.classList.toggle("taken", bad[n]); l.em.textContent = bad[n] ? "Used" : ""; if (l.box.isConnected) fit(l.box); });
+    keep.hidden = !can || !changed; keep.disabled = busyTap || bad.includes(true) || keys.includes(""); zip();
+  };
+  check();
+  const side = h("div", { class: "side" }, pic, keep, get, busy && loader()), list = h("ul", { class: "list songs" }, lines.map(l => l.li));
+  return [top_(e.ep), h("div", { class: "project" + (pic ? "" : " plain") }, pic ? [side, list] : [list, side]), say()];
 }
 function gate() {
   const box = h("input", { class: "key", type: "password", name: "key", placeholder: "Your key", "aria-label": "Your key", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
@@ -282,14 +306,15 @@ let drawn = "";
 function draw(focus) {
   if (!key) { if (!root.querySelector(".key") || wrong) root.replaceChildren(h("main", { class: "page gate" }, h("div", { class: "stack" }, gate()))); drawn = ""; deck.hidden = true; document.body.classList.remove("playing"); return; }
   const p = page(), body = p.name === "create" ? create() : p.name === "project" ? project(S.eps.find(x => x.ep === p.id)) : p.name === "single" ? project(S.singles.find(x => x.ep === p.id)) : home();
-  const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen"), mem.get("kind")]);
+  const now = JSON.stringify([p, S, picked, run?.id, run?.status, run?.conclusion, progress, wrong, busyTap, starting(), mem.get("seen"), mem.get("kind"), mem.get("renaming")]);
   if (now === drawn) return; const same = drawn && JSON.stringify(JSON.parse(drawn)[0]) === JSON.stringify(p); drawn = now;
-  const ae = document.activeElement, hold = same && typeof focus !== "string" && ae?.tagName === "INPUT" && root.contains(ae) ? [ae.dataset.k, ae.selectionStart, ae.selectionEnd] : null;
+  const ae = document.activeElement, hold = same && typeof focus !== "string" && /^(INPUT|TEXTAREA)$/.test(ae?.tagName) && root.contains(ae) ? [ae.dataset.k, ae.selectionStart, ae.selectionEnd] : null;
   const old = [...root.querySelectorAll(".beat .fill")].map(x => x.style.width);
   root.replaceChildren(h("main", { class: "page" }, h("div", { class: "stack" }, body)));
   root.querySelectorAll(".beat .fill").forEach((x, i) => { if (old[i] != null && old[i] !== x.style.width) { const w = x.style.width; x.style.width = old[i]; x.offsetWidth; x.style.width = w; } });
   if (typeof focus === "string") root.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (hold) { const x = root.querySelector(`[data-k="${CSS.escape(hold[0] || "")}"]`); if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(hold[1], hold[2]); } catch {} } }
+  root.querySelectorAll("textarea").forEach(fit);
   if (!same) scrollTo(0, 0);
   offer(); light();
 }
