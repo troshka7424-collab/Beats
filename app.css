@@ -25,6 +25,8 @@ h1, h2, p { margin: 0 }
 .latest span { font-size: 27px; line-height: 32px; font-weight: 800; letter-spacing: -.4px }
 .latest img { width: 152px; height: 152px; border-radius: 20px; object-fit: cover }
 .latest i { position: absolute; right: 14px; bottom: -44px; font-style: normal; font-size: 210px; line-height: 210px; font-weight: 900; color: rgba(255, 255, 255, .12) }
+.latest small { display: block; margin-top: 4px; font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: 0; opacity: .8 }
+.tile small { display: block; font-size: 14px; line-height: 18px; font-weight: 600; opacity: .75 }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
 .tile { position: relative; overflow: hidden; height: 142px; padding: 16px 18px; border-radius: 26px; font-size: 19px; line-height: 24px; font-weight: 750 }
 .tile i { position: absolute; right: 8px; bottom: -34px; font-style: normal; font-size: 138px; line-height: 138px; font-weight: 900; color: rgba(22, 24, 29, .12) }
@@ -50,9 +52,16 @@ h1, h2, p { margin: 0 }
 .beat small { font-size: 15px; line-height: 19px; color: #3a3f4c }
 
 .cover { align-self: center; width: 226px; height: 226px; border-radius: 30px; object-fit: cover; box-shadow: 0 20px 38px rgba(22, 24, 29, .34) }
-.list { list-style: none; margin: 0; padding: 4px 20px; border-radius: 26px; background: #fff; box-shadow: 0 4px 14px rgba(22, 24, 29, .08) }
-.list li { display: flex; align-items: center; min-height: 47px; padding: 8px 0; font-size: 16px; line-height: 20px; font-weight: 600 }
+.list { list-style: none; margin: 0; padding: 4px 0; overflow: hidden; border-radius: 26px; background: #fff; box-shadow: 0 4px 14px rgba(22, 24, 29, .08) }
 .list li + li { border-top: 1px solid #eceff5 }
+.song { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 50px; padding: 8px 20px; border: 0; background: none; text-align: left; font-size: 16px; line-height: 20px; cursor: pointer }
+span.song { cursor: default }
+.song b { position: relative; font-weight: 600 }
+.song em { position: relative; flex: none; font-style: normal; font-size: 15px; color: #5b6070; font-variant-numeric: tabular-nums }
+.song .fill { transition: none }
+.song.on b { font-weight: 750 }
+.song.on em { color: #16181d }
+@media (hover: hover) { a.song:hover, button.song:hover { background: #f6f7fb } }
 
 .key { height: 60px; width: 100%; padding: 0 22px; border: 0; border-radius: 30px; background: #fff; box-shadow: 0 2px 6px rgba(22, 24, 29, .07); font-size: 17px }
 .link { text-align: center; font-weight: 700; font-size: 16px; padding: 10px }
@@ -87,6 +96,7 @@ nav a[aria-current] { background: #16181d; color: #fff }
   .project { display: grid; grid-template-columns: 420px 1fr; gap: 44px; align-items: center }
   .project.plain { grid-template-columns: 1fr; max-width: 640px; width: 100%; margin: 0 auto }
   .cover { width: 420px; height: 420px }
-  .list li { min-height: 60px; font-size: 19px }
+  .song { min-height: 60px; padding: 10px 26px; font-size: 19px; line-height: 24px }
+  .song em { font-size: 17px }
 }
 @media (max-width: 899px) { .home { display: flex; flex-direction: column; gap: 18px } .project { display: flex; flex-direction: column; gap: 22px } }
